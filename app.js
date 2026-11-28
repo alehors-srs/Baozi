@@ -846,7 +846,10 @@ function setAddWordPreviewVisible(visible) {
   updateAddWordMatches();
 }
 
-addCharInput.addEventListener('input', updateAddWordMatches);
+addCharInput.addEventListener('input', () => {
+  addCharOptions.style.display = 'none';
+  updateAddWordMatches();
+});
 addPinyinInput.addEventListener('input', updateAddWordMatches);
 
 addLookupBtn.addEventListener('click', lookupWord);
@@ -882,7 +885,7 @@ async function lookupWord() {
 
   const isChineseInput = /[\u4e00-\u9fff]/.test(charVal);
 
-  // Hide options from previous search
+  setAddWordPreviewVisible(false);
   addCharOptions.style.display = 'none';
   addCharOptions.innerHTML = '';
 
@@ -901,56 +904,37 @@ async function lookupWord() {
 
   try {
     if (isChineseInput) {
-      // Проверяем полное совпадение только после заполнения пиньиня и перевода.
-      let pinyinVal = '';
+      let pinyin = '';
       if (typeof pinyinPro !== 'undefined') {
-        pinyinVal = pinyinPro.pinyin(charVal, { toneType: 'symbol', type: 'array' }).join('');
+        pinyin = pinyinPro.pinyin(charVal, { toneType: 'symbol', type: 'array' }).join('');
       }
 
-      let translationVal = '';
+      let data;
       try {
         const apiUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(charVal) + '&langpair=zh-CN|ru';
-        const resp = await fetch(apiUrl, { signal: controller.signal });
-        const data = await resp.json();
-        if (data && data.responseData && data.responseData.translatedText) {
-          translationVal = data.responseData.translatedText;
-        }
-      } catch (e) {
+        const response = await fetch(apiUrl, { signal: controller.signal });
+        data = await response.json();
+      } catch (error) {
         if (controller.signal.aborted) return;
-        console.log('Translation API error:', e);
+        console.log('Translation API error:', error);
       }
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || addCharInput.value.trim() !== charVal) return;
 
-      addPinyinInput.value = pinyinVal || '';
-      addTranslationInput.value = translationVal || '';
-      setAddWordPreviewVisible(true);
-
-      if (!pinyinVal && !translationVal) {
-        addStatus.textContent = 'Не удалось определить автоматически — заполните поля вручную.';
-        addStatus.className = 'add-status error';
-      } else if (!pinyinVal) {
-        addStatus.textContent = 'Пиньинь не определён — заполните вручную.';
-        addStatus.className = 'add-status error';
-      } else if (!translationVal) {
-        addStatus.textContent = 'Перевод не получен — заполните вручную.';
-        addStatus.className = 'add-status error';
+      const options = getChineseLookupOptions(charVal, pinyin, data);
+      if (options.length > 1) {
+        showAddWordOptions(options);
       } else {
-        addStatus.textContent = 'Проверьте и при необходимости отредактируйте поля.';
-        addStatus.className = 'add-status loading';
+        selectCharOption(options[0] ?? { char: charVal, pinyin, translation: '' });
       }
-      addPinyinInput.focus();
       return;
     }
-
-    // Russian (or non-Chinese) input — translate ru -> zh and show options
-    setAddWordPreviewVisible(false);
 
     // Translate Russian -> Chinese via MyMemory API
     const apiUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(charVal) + '&langpair=ru|zh-CN';
     const resp = await fetch(apiUrl, { signal: controller.signal });
     const data = await resp.json();
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || addCharInput.value.trim() !== charVal) return;
 
     // Collect unique Chinese translations
     const candidates = [];
@@ -1000,37 +984,13 @@ async function lookupWord() {
       if (typeof pinyinPro !== 'undefined') {
         py = pinyinPro.pinyin(c, { toneType: 'symbol', type: 'array' }).join('');
       }
-      optionsData.push({ char: c, pinyin: py });
+      optionsData.push({ char: c, pinyin: py, translation: charVal });
     }
 
-    // Build options UI
-    addCharOptions.innerHTML = '';
-    const header = document.createElement('div');
-    header.className = 'opt-header';
-    header.textContent = optionsData.length === 1
-      ? 'Найден 1 вариант. Нажмите, чтобы выбрать:'
-      : 'Найдено ' + optionsData.length + ' вариантов. Выберите нужный:';
-    addCharOptions.appendChild(header);
-
-    optionsData.forEach((opt) => {
-      const div = document.createElement('div');
-      div.className = 'add-char-option';
-      div.append(
-        makeElement('div', 'opt-char', opt.char),
-        makeElement('div', 'opt-pinyin', opt.pinyin || '—'),
-        makeElement('div', 'opt-translation', charVal)
-      );
-      div.addEventListener('click', function() { selectCharOption(opt.char, opt.pinyin, charVal); });
-      addCharOptions.appendChild(div);
-    });
-
-    addCharOptions.style.display = 'flex';
-    addStatus.textContent = '';
-    addStatus.className = 'add-status';
-
-    // If only one option, auto-select it
     if (optionsData.length === 1) {
-      selectCharOption(optionsData[0].char, optionsData[0].pinyin, charVal);
+      selectCharOption(optionsData[0]);
+    } else {
+      showAddWordOptions(optionsData);
     }
   } catch (e) {
     if (controller.signal.aborted) return;
@@ -1051,23 +1011,71 @@ async function lookupWord() {
   }
 }
 
-function selectCharOption(charVal, pinyinVal, russianVal) {
-  // Mark selected option
-  document.querySelectorAll('.add-char-option').forEach(function(el) { el.classList.remove('selected'); });
+function getChineseLookupOptions(char, pinyin, data) {
+  const key = normalizeWordField(char);
+  const saved = dictionary.filter(word => normalizeWordField(word.char) === key);
+  const options = saved.map(word => ({ ...word, char }));
+  const seen = new Set(saved.map(word => normalizeWordField(word.translation)));
 
-  // Set the char input to the selected Chinese character
-  addCharInput.value = charVal;
+  if (!data || (data.responseStatus != null && Number(data.responseStatus) !== 200)) return options;
 
-  // Fill pinyin and translation
-  addPinyinInput.value = pinyinVal || '';
-  addTranslationInput.value = russianVal || '';
+  const matches = Array.isArray(data.matches) ? data.matches : [];
+  const translations = [
+    data.responseData?.translatedText,
+    ...matches.filter(match => normalizeWordField(match?.segment) === key)
+      .map(match => match.translation)
+  ];
 
-  // Show the preview form
-  setAddWordPreviewVisible(true);
+  for (const value of translations) {
+    if (typeof value !== 'string') continue;
+    const translation = cleanWordField(value);
+    const translationKey = normalizeWordField(translation);
+    if (!translationKey || seen.has(translationKey)) continue;
+
+    seen.add(translationKey);
+    options.push({ char, pinyin, translation });
+  }
+
+  return options;
+}
+
+function showAddWordOptions(options) {
+  const header = makeElement('div', 'opt-header', 'Выберите нужный вариант:');
+  addCharOptions.replaceChildren(header);
+
+  for (const option of options) {
+    const button = makeElement('button', 'add-char-option');
+    button.type = 'button';
+    button.append(
+      makeElement('span', 'opt-char', option.char),
+      makeElement('span', 'opt-pinyin', option.pinyin || '—'),
+      makeElement('span', 'opt-translation', option.translation)
+    );
+    button.addEventListener('click', () => selectCharOption(option));
+    addCharOptions.appendChild(button);
+  }
+
+  addCharOptions.style.display = 'flex';
+}
+
+function selectCharOption({ char, pinyin, translation }) {
+  addCharInput.value = char;
+  addPinyinInput.value = pinyin;
+  addTranslationInput.value = translation;
   addCharOptions.style.display = 'none';
+  setAddWordPreviewVisible(true);
 
-  addStatus.textContent = 'Проверьте и при необходимости отредактируйте поля.';
-  addStatus.className = 'add-status loading';
+  addStatus.className = 'add-status error';
+  if (!pinyin && !translation) {
+    addStatus.textContent = 'Не удалось определить автоматически — заполните поля вручную.';
+  } else if (!pinyin) {
+    addStatus.textContent = 'Пиньинь не определён — заполните вручную.';
+  } else if (!translation) {
+    addStatus.textContent = 'Перевод не получен — заполните вручную.';
+  } else {
+    addStatus.textContent = 'Проверьте и при необходимости отредактируйте поля.';
+    addStatus.className = 'add-status loading';
+  }
   addPinyinInput.focus();
 }
 
