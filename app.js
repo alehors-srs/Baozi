@@ -883,160 +883,97 @@ async function lookupWord() {
     return;
   }
 
-  const isChineseInput = /[\u4e00-\u9fff]/.test(charVal);
+  const isChineseInput = /\p{Script=Han}/u.test(charVal);
+  const direction = isChineseInput ? 'zh-ru' : 'ru-zh';
 
   setAddWordPreviewVisible(false);
   addCharOptions.style.display = 'none';
-  addCharOptions.innerHTML = '';
+  addCharOptions.replaceChildren();
+  addStatus.textContent = '';
+  addStatus.className = 'add-status';
+
+  if (charVal.length > 100) {
+    addStatus.textContent = 'Введите слово или выражение длиной не более 100 символов.';
+    addStatus.className = 'add-status error';
+    return;
+  }
 
   const controller = new AbortController();
   lookupController = controller;
   let timedOut = false;
   addLookupBtn.disabled = true;
   addLookupBtn.textContent = 'Определяю…';
-  addStatus.textContent = '';
-  addStatus.className = 'add-status';
-
   const timeoutId = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, 20_000);
 
   try {
-    if (isChineseInput) {
-      let pinyin = '';
-      if (typeof pinyinPro !== 'undefined') {
-        pinyin = pinyinPro.pinyin(charVal, { toneType: 'symbol', type: 'array' }).join('');
-      }
-
-      let data;
-      try {
-        const apiUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(charVal) + '&langpair=zh-CN|ru';
-        const response = await fetch(apiUrl, { signal: controller.signal });
-        data = await response.json();
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        console.log('Translation API error:', error);
-      }
-
-      if (controller.signal.aborted || addCharInput.value.trim() !== charVal) return;
-
-      const options = getChineseLookupOptions(charVal, pinyin, data);
-      if (options.length > 1) {
-        showAddWordOptions(options);
-      } else {
-        selectCharOption(options[0] ?? { char: charVal, pinyin, translation: '' });
-      }
-      return;
-    }
-
-    // Translate Russian -> Chinese via MyMemory API
-    const apiUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(charVal) + '&langpair=ru|zh-CN';
-    const resp = await fetch(apiUrl, { signal: controller.signal });
-    const data = await resp.json();
+    const options = await fetchWordOptions(charVal, direction, controller.signal);
     if (controller.signal.aborted || addCharInput.value.trim() !== charVal) return;
 
-    // Collect unique Chinese translations
-    const candidates = [];
-    const seen = new Set();
-
-    // Main translation
-    if (data && data.responseData && data.responseData.translatedText) {
-      const mainText = data.responseData.translatedText;
-      // Split on common separators to get individual words
-      const parts = mainText.split(/[\u4e00-\u9fff]+|[^\u4e00-\u9fff]+/).filter(p => /[\u4e00-\u9fff]/.test(p));
-      // Actually let's use a simpler approach: extract Chinese character sequences
-      const chineseParts = mainText.match(/[\u4e00-\u9fff]+/g) || [];
-      for (const p of chineseParts) {
-        if (!seen.has(p)) { seen.add(p); candidates.push(p); }
-      }
-    }
-
-    // Alternative matches from the API
-    if (data && data.matches) {
-      for (const m of data.matches) {
-        if (m && m.translation) {
-          const chineseParts = m.translation.match(/[\u4e00-\u9fff]+/g) || [];
-          for (const p of chineseParts) {
-            if (!seen.has(p)) { seen.add(p); candidates.push(p); }
-          }
-        }
-      }
-    }
-
-    // Сохраняем варианты с существующим иероглифом: перевод может отличаться.
-    const newCandidates = candidates;
-
-    if (newCandidates.length === 0) {
-      if (candidates.length > 0) {
-        addStatus.textContent = 'Все найденные варианты уже есть в словаре.';
-      } else {
-        addStatus.textContent = 'Не удалось найти китайский перевод. Попробуйте ввести иероглиф вручную.';
-      }
-      addStatus.className = 'add-status error';
-      return;
-    }
-
-    // Get pinyin for each candidate
-    const optionsData = [];
-    for (const c of newCandidates) {
-      let py = '';
-      if (typeof pinyinPro !== 'undefined') {
-        py = pinyinPro.pinyin(c, { toneType: 'symbol', type: 'array' }).join('');
-      }
-      optionsData.push({ char: c, pinyin: py, translation: charVal });
-    }
-
-    if (optionsData.length === 1) {
-      selectCharOption(optionsData[0]);
+    const saved = isChineseInput ? savedWordOptions(charVal) : [];
+    const choices = uniqueDictionaryWords([...saved, ...options]).slice(0, 5);
+    if (choices.length > 1) {
+      showAddWordOptions(choices);
+    } else if (choices.length === 1 || isChineseInput) {
+      selectCharOption(choices[0] ?? { char: charVal, pinyin: '', translation: '' });
     } else {
-      showAddWordOptions(optionsData);
+      addStatus.textContent = 'Не удалось найти китайский перевод. Попробуйте другое слово.';
+      addStatus.className = 'add-status error';
     }
-  } catch (e) {
-    if (controller.signal.aborted) return;
-    addStatus.textContent = 'Ошибка: ' + e.message;
+  } catch (error) {
+    if (controller.signal.aborted || addCharInput.value.trim() !== charVal) return;
+    const saved = isChineseInput ? savedWordOptions(charVal).slice(0, 5) : [];
+    if (saved.length > 1) {
+      showAddWordOptions(saved);
+    } else if (isChineseInput) {
+      selectCharOption(saved[0] ?? { char: charVal, pinyin: '', translation: '' });
+    }
+    addStatus.textContent = error.message || 'Не удалось получить перевод. Попробуйте ещё раз.';
     addStatus.className = 'add-status error';
-    setAddWordPreviewVisible(false);
   } finally {
     clearTimeout(timeoutId);
     lookupController = null;
     addLookupBtn.disabled = false;
     addLookupBtn.textContent = 'Определить';
 
-    if (timedOut) {
-      setAddWordPreviewVisible(false);
+    if (timedOut && addCharInput.value.trim() === charVal) {
       addStatus.textContent = 'Пожалуйста, повторите попытку';
       addStatus.className = 'add-status error';
     }
   }
 }
 
-function getChineseLookupOptions(char, pinyin, data) {
+function savedWordOptions(char) {
   const key = normalizeWordField(char);
-  const saved = dictionary.filter(word => normalizeWordField(word.char) === key);
-  const options = saved.map(word => ({ ...word, char }));
-  const seen = new Set(saved.map(word => normalizeWordField(word.translation)));
+  return dictionary.filter(word => normalizeWordField(word.char) === key)
+    .map(word => ({ char, pinyin: word.pinyin, translation: word.translation }));
+}
 
-  if (!data || (data.responseStatus != null && Number(data.responseStatus) !== 200)) return options;
-
-  const matches = Array.isArray(data.matches) ? data.matches : [];
-  const translations = [
-    data.responseData?.translatedText,
-    ...matches.filter(match => normalizeWordField(match?.segment) === key)
-      .map(match => match.translation)
-  ];
-
-  for (const value of translations) {
-    if (typeof value !== 'string') continue;
-    const translation = cleanWordField(value);
-    const translationKey = normalizeWordField(translation);
-    if (!translationKey || seen.has(translationKey)) continue;
-
-    seen.add(translationKey);
-    options.push({ char, pinyin, translation });
+async function fetchWordOptions(query, direction, signal) {
+  if (!SITE_CONFIG.aiApiUrl || !SITE_CONFIG.aiSiteId) {
+    throw new Error('Не указаны настройки DeepSeek.');
   }
 
-  return options;
+  const url = new URL('/dictionary/lookup', SITE_CONFIG.aiApiUrl);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    signal,
+    body: JSON.stringify({ site: SITE_CONFIG.aiSiteId, query, direction })
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.code === 'TIMEOUT'
+      ? 'Пожалуйста, повторите попытку'
+      : data?.error || 'Не удалось получить перевод от DeepSeek. Попробуйте ещё раз.');
+  }
+  if (!Array.isArray(data?.options)) {
+    throw new Error('DeepSeek вернул непонятный ответ. Попробуйте ещё раз.');
+  }
+  return data.options.filter(validDictionaryWord);
 }
 
 function showAddWordOptions(options) {
