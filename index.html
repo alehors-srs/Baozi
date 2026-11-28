@@ -131,9 +131,17 @@
           <label>Пиньинь:</label>
           <input type="text" id="add-pinyin" placeholder="пиньинь">
         </div>
-        <div class="add-word-field">
-          <label>Перевод:</label>
-          <input type="text" id="add-translation" placeholder="перевод на русский">
+        <div>
+          <div class="add-word-field">
+            <label>Перевод:</label>
+            <input type="text" id="add-translation" placeholder="перевод на русский">
+          </div>
+          <div aria-live="polite">
+            <div id="add-word-matches" class="add-word-matches" hidden>
+              <p>Такое сочетание иероглифов и пиньиня уже есть в словаре.</p>
+              <ul id="add-word-matches-list"></ul>
+            </div>
+          </div>
         </div>
         <div class="add-word-actions">
           <button id="add-confirm-btn" class="add-confirm-btn">Добавить в Google Sheets</button>

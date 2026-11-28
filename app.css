@@ -276,6 +276,18 @@
   .add-word-field label { font-size: 14px; color: #2c3e50; min-width: 70px; font-weight: 600; }
   .add-word-field input { flex: 1; padding: 10px 14px; font-size: 16px; border: 1px solid #d0d5db; border-radius: 8px; outline: none; transition: border-color 0.2s; }
   .add-word-field input:focus { border-color: #3498db; }
+  .add-word-matches {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fff4d6;
+    color: #624400;
+    overflow-wrap: anywhere;
+  }
+  .add-word-matches ul {
+    margin: 6px 0 0;
+    padding-left: 22px;
+  }
   .add-word-actions { display: flex; gap: 10px; justify-content: center; margin-top: 4px; flex-wrap: wrap; }
   .add-confirm-btn { padding: 10px 24px; font-size: 16px; background: #27ae60; color: #fff; border: none; border-radius: 10px; cursor: pointer; transition: background 0.2s; }
   .add-confirm-btn:hover { background: #229954; }

@@ -812,7 +812,42 @@ const addTranslationInput = document.getElementById('add-translation');
 const addConfirmBtn = document.getElementById('add-confirm-btn');
 const addCancelBtn = document.getElementById('add-cancel-btn');
 const addStatus = document.getElementById('add-status');
+const addWordMatches = document.getElementById('add-word-matches');
+const addWordMatchesList = document.getElementById('add-word-matches-list');
 let lookupController = null;
+
+function updateAddWordMatches() {
+  const char = normalizeWordField(addCharInput.value);
+  const pinyin = normalizeWordPinyin(addPinyinInput.value).replace(/\s+/g, '');
+  const translations = new Set();
+  const entries = [];
+
+  if (addPreview.style.display === 'flex' && char && pinyin) {
+    for (const word of dictionary) {
+      if (normalizeWordField(word.char) !== char ||
+          normalizeWordPinyin(word.pinyin).replace(/\s+/g, '') !== pinyin) continue;
+
+      const translation = normalizeWordField(word.translation);
+      if (translations.has(translation)) continue;
+      translations.add(translation);
+
+      const item = document.createElement('li');
+      item.textContent = word.translation;
+      entries.push(item);
+    }
+  }
+
+  addWordMatchesList.replaceChildren(...entries);
+  addWordMatches.hidden = entries.length === 0;
+}
+
+function setAddWordPreviewVisible(visible) {
+  addPreview.style.display = visible ? 'flex' : 'none';
+  updateAddWordMatches();
+}
+
+addCharInput.addEventListener('input', updateAddWordMatches);
+addPinyinInput.addEventListener('input', updateAddWordMatches);
 
 addLookupBtn.addEventListener('click', lookupWord);
 addCharInput.addEventListener('keydown', e => {
@@ -821,7 +856,7 @@ addCharInput.addEventListener('keydown', e => {
 
 addCancelBtn.addEventListener('click', () => {
   lookupController?.abort();
-  addPreview.style.display = 'none';
+  setAddWordPreviewVisible(false);
   addCharOptions.style.display = 'none';
   addCharOptions.innerHTML = '';
   addCharInput.value = '';
@@ -839,7 +874,7 @@ async function lookupWord() {
   if (!charVal) {
     addStatus.textContent = 'Введите иероглиф или русское слово';
     addStatus.className = 'add-status error';
-    addPreview.style.display = 'none';
+    setAddWordPreviewVisible(false);
     addCharOptions.style.display = 'none';
     addCharOptions.innerHTML = '';
     return;
@@ -889,7 +924,7 @@ async function lookupWord() {
 
       addPinyinInput.value = pinyinVal || '';
       addTranslationInput.value = translationVal || '';
-      addPreview.style.display = 'flex';
+      setAddWordPreviewVisible(true);
 
       if (!pinyinVal && !translationVal) {
         addStatus.textContent = 'Не удалось определить автоматически — заполните поля вручную.';
@@ -909,7 +944,7 @@ async function lookupWord() {
     }
 
     // Russian (or non-Chinese) input — translate ru -> zh and show options
-    addPreview.style.display = 'none';
+    setAddWordPreviewVisible(false);
 
     // Translate Russian -> Chinese via MyMemory API
     const apiUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(charVal) + '&langpair=ru|zh-CN';
@@ -1001,7 +1036,7 @@ async function lookupWord() {
     if (controller.signal.aborted) return;
     addStatus.textContent = 'Ошибка: ' + e.message;
     addStatus.className = 'add-status error';
-    addPreview.style.display = 'none';
+    setAddWordPreviewVisible(false);
   } finally {
     clearTimeout(timeoutId);
     lookupController = null;
@@ -1009,7 +1044,7 @@ async function lookupWord() {
     addLookupBtn.textContent = 'Определить';
 
     if (timedOut) {
-      addPreview.style.display = 'none';
+      setAddWordPreviewVisible(false);
       addStatus.textContent = 'Пожалуйста, повторите попытку';
       addStatus.className = 'add-status error';
     }
@@ -1028,7 +1063,7 @@ function selectCharOption(charVal, pinyinVal, russianVal) {
   addTranslationInput.value = russianVal || '';
 
   // Show the preview form
-  addPreview.style.display = 'flex';
+  setAddWordPreviewVisible(true);
   addCharOptions.style.display = 'none';
 
   addStatus.textContent = 'Проверьте и при необходимости отредактируйте поля.';
@@ -1194,7 +1229,7 @@ async function confirmAddWord() {
       : 'Слово сохранено в Google Sheets. Локальную копию сохранить не удалось.';
     addStatus.className = 'add-status success';
     // Keep the confirmation visible. Do not erase a new entry with a delayed timer.
-    addPreview.style.display = 'none';
+    setAddWordPreviewVisible(false);
     addCharOptions.style.display = 'none';
     addCharOptions.innerHTML = '';
     addCharInput.value = '';
@@ -1272,6 +1307,7 @@ function rebuildWorkingDictionary(focusWord) {
   // Preserve the array reference and every active round; only the dictionary view is rendered.
   const merged = uniqueDictionaryWords([...sharedDictionaryWords, ...local]);
   dictionary.splice(0, dictionary.length, ...merged);
+  updateAddWordMatches();
   renderDictResults(searchDictionary(dictSearch.value), focusWord);
 }
 
