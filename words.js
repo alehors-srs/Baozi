@@ -1064,5 +1064,10 @@ window.dictionary = [
     "char": "后",
     "pinyin": "hòu",
     "translation": "Назад, позади"
+  },
+  {
+    "char": "电",
+    "pinyin": "diàn",
+    "translation": "электричество"
   }
 ];
