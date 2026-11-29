@@ -1269,9 +1269,32 @@ function readPhoto(file) {
   });
 }
 
+function updatePhotoDuplicate(row) {
+  const word = Object.fromEntries(photoFields.map(({ name }) =>
+    [name, row.querySelector('[name="' + name + '"]').value]
+  ));
+  const exactMatch = validDictionaryWord(word) &&
+    dictionary.some(savedWord => isExactWordMatch(savedWord, word));
+  const label = row.querySelector('.dictionary-photo-duplicate');
+  if (exactMatch) {
+    label.textContent = ' — Уже есть в словаре';
+    return;
+  }
+
+  const char = normalizeWordField(word.char);
+  const pinyin = normalizeWordPinyin(word.pinyin).replace(/\s+/g, '');
+  const spellingMatch = char && pinyin && dictionary.some(savedWord =>
+    normalizeWordField(savedWord.char) === char &&
+    normalizeWordPinyin(savedWord.pinyin).replace(/\s+/g, '') === pinyin
+  );
+  label.textContent = spellingMatch ? ' — Иероглифы и пиньинь уже есть в словаре' : '';
+}
+
 function makePhotoRow(word, index) {
   const row = makeElement('fieldset', 'dictionary-photo-row');
-  row.append(makeElement('legend', '', 'Запись ' + (index + 1)));
+  const legend = makeElement('legend', '', 'Запись ' + (index + 1));
+  legend.append(makeElement('span', 'dictionary-photo-duplicate'));
+  row.append(legend);
   for (const { name, label, max } of photoFields) {
     const field = makeElement('div', 'add-word-field');
     const id = 'dictionary-photo-' + index + '-' + name;
@@ -1301,6 +1324,8 @@ function makePhotoRow(word, index) {
     }
   });
   row.append(remove);
+  row.addEventListener('input', () => updatePhotoDuplicate(row));
+  updatePhotoDuplicate(row);
   return row;
 }
 
@@ -1459,6 +1484,7 @@ function rebuildWorkingDictionary(focusWord) {
   // Preserve the array reference and every active round; only the dictionary view is rendered.
   const merged = uniqueDictionaryWords([...sharedDictionaryWords, ...local]);
   dictionary.splice(0, dictionary.length, ...merged);
+  for (const row of photoRows.children) updatePhotoDuplicate(row);
   updateAddWordMatches();
   renderDictResults(searchDictionary(dictSearch.value), focusWord);
 }
