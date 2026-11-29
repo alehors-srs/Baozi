@@ -528,6 +528,8 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
 
 
 .dictionary-heading {
+  font-size: 1.17em;
+  font-weight: 700;
   text-align: center;
   margin-bottom: 14px;
   color: #2c3e50;

@@ -1247,6 +1247,10 @@ photoCancel.addEventListener('click', () => {
   photoFile.focus();
 });
 
+photoFile.addEventListener('change', () => {
+  photoCancel.hidden = photoFile.files.length === 0;
+});
+
 function readPhoto(file) {
   const extensionTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
   const extension = file.name.split('.').pop().toLowerCase();
@@ -1333,7 +1337,6 @@ photoRecognize.addEventListener('click', async () => {
     photoRows.replaceChildren(...data.words.map(makePhotoRow));
     photoMore.hidden = !data.hasMore;
     photoReview.hidden = false;
-    photoCancel.hidden = false;
     setPhotoStatus(photoSaveStatus, '', '');
     setPhotoStatus(photoStatus, 'Проверьте список и заполните пропущенные поля.', '');
   } catch (error) {
