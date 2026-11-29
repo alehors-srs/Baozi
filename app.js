@@ -1213,6 +1213,7 @@ async function confirmAddWord() {
 
 const photoFile = document.getElementById('dictionary-photo-file');
 const photoRecognize = document.getElementById('dictionary-photo-recognize');
+const photoCancel = document.getElementById('dictionary-photo-cancel');
 const photoStatus = document.getElementById('dictionary-photo-status');
 const photoReview = document.getElementById('dictionary-photo-review');
 const photoPreview = document.getElementById('dictionary-photo-preview');
@@ -1229,6 +1230,22 @@ function setPhotoStatus(element, message, state) {
   element.textContent = message;
   element.className = 'add-status ' + state;
 }
+
+function resetPhotoImport() {
+  photoFile.value = '';
+  photoPreview.removeAttribute('src');
+  photoRows.replaceChildren();
+  photoReview.hidden = true;
+  photoMore.hidden = true;
+  photoCancel.hidden = true;
+  setPhotoStatus(photoStatus, '', '');
+  setPhotoStatus(photoSaveStatus, '', '');
+}
+
+photoCancel.addEventListener('click', () => {
+  resetPhotoImport();
+  photoFile.focus();
+});
 
 function readPhoto(file) {
   const extensionTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
@@ -1289,7 +1306,7 @@ photoRecognize.addEventListener('click', async () => {
     setPhotoStatus(photoStatus, 'Сначала выберите фотографию.', 'error');
     return;
   }
-  const controls = [photoFile, photoRecognize, ...photoReview.elements];
+  const controls = [photoFile, photoRecognize, photoCancel, ...photoReview.elements];
   controls.forEach(control => { control.disabled = true; });
   setPhotoStatus(photoStatus, 'Распознаю фото…', 'loading');
   const controller = new AbortController();
@@ -1316,6 +1333,7 @@ photoRecognize.addEventListener('click', async () => {
     photoRows.replaceChildren(...data.words.map(makePhotoRow));
     photoMore.hidden = !data.hasMore;
     photoReview.hidden = false;
+    photoCancel.hidden = false;
     setPhotoStatus(photoSaveStatus, '', '');
     setPhotoStatus(photoStatus, 'Проверьте список и заполните пропущенные поля.', '');
   } catch (error) {
@@ -1356,7 +1374,7 @@ photoReview.addEventListener('submit', async event => {
 
   addWordRequestPending = true;
   dictionaryMutationEpoch++;
-  const controls = [photoFile, photoRecognize, ...photoReview.elements];
+  const controls = [photoFile, photoRecognize, photoCancel, ...photoReview.elements];
   controls.forEach(control => { control.disabled = true; });
   setPhotoStatus(photoSaveStatus, 'Сохраняю список в Google Sheets…', 'loading');
   try {
@@ -1364,13 +1382,10 @@ photoReview.addEventListener('submit', async event => {
     const savedLocally = rememberConfirmedSharedWords(entries.map(entry => entry.word));
     const added = entries.filter(entry => entry.status === 'added').length;
     const duplicates = entries.length - added;
-    photoReview.hidden = true;
-    photoRows.replaceChildren();
-    photoPreview.removeAttribute('src');
-    photoFile.value = '';
-    setPhotoStatus(photoStatus, '', '');
+    const hasMore = !photoMore.hidden;
+    resetPhotoImport();
     setPhotoStatus(photoSaveStatus, 'Добавлено: ' + added + '. Пропущено дублей: ' + duplicates + '.' +
-      (photoMore.hidden ? '' : ' Остальные записи можно загрузить отдельным снимком.') +
+      (hasMore ? ' Остальные записи можно загрузить отдельным снимком.' : '') +
       (savedLocally ? '' : ' Не удалось сохранить офлайн-копию.'), 'success');
   } catch (error) {
     setPhotoStatus(photoSaveStatus, error.message || 'Не удалось подтвердить сохранение в Google Sheets.', 'error');
