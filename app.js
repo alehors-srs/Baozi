@@ -1022,7 +1022,9 @@ function sendWordToSheets(word) {
   return requestSheets('addWord', word);
 }
 
-function requestSheets(action, word, originalWord) {
+function requestSheets(action, wordOrWords, originalWord) {
+  const batch = action === 'addWords';
+  const word = batch ? undefined : wordOrWords;
   return new Promise((resolve, reject) => {
     let endpoint;
     try { endpoint = new URL(GOOGLE_SHEETS_WEB_APP_URL); } catch (_) {
@@ -1057,7 +1059,9 @@ function requestSheets(action, word, originalWord) {
     const input = document.createElement('input');
     input.type = 'hidden';
     input.name = 'payload';
-    input.value = JSON.stringify({ action, requestId, word, originalWord });
+    input.value = JSON.stringify(batch
+      ? { action, requestId, words: wordOrWords }
+      : { action, requestId, word, originalWord });
     form.appendChild(input);
     let timer;
     let finished = false;
@@ -1092,6 +1096,20 @@ function requestSheets(action, word, originalWord) {
         if (result.status !== 'dictionary' || !/^[a-f0-9]{64}$/.test(result.version) ||
             !Array.isArray(result.words) || !result.words.every(validDictionaryWord)) {
           fail(new Error('Получен некорректный словарь. Сохранена предыдущая версия.'));
+          return;
+        }
+        finished = true;
+        cleanup();
+        resolve(result);
+        return;
+      }
+      if (batch) {
+        if (result.status !== 'batch' || !Array.isArray(result.entries) ||
+            result.entries.length !== wordOrWords.length ||
+            !result.entries.every((entry, index) => entry &&
+              ['added', 'duplicate'].includes(entry.status) && validDictionaryWord(entry.word) &&
+              isExactWordMatch(entry.word, wordOrWords[index]))) {
+          fail(new Error('Получен некорректный ответ сервера. Проверьте таблицу перед повторной отправкой.'));
           return;
         }
         finished = true;
@@ -1193,6 +1211,177 @@ async function confirmAddWord() {
   }
 }
 
+const photoFile = document.getElementById('dictionary-photo-file');
+const photoRecognize = document.getElementById('dictionary-photo-recognize');
+const photoStatus = document.getElementById('dictionary-photo-status');
+const photoReview = document.getElementById('dictionary-photo-review');
+const photoPreview = document.getElementById('dictionary-photo-preview');
+const photoMore = document.getElementById('dictionary-photo-more');
+const photoRows = document.getElementById('dictionary-photo-rows');
+const photoSaveStatus = document.getElementById('dictionary-photo-save-status');
+const photoFields = [
+  { name: 'char', label: 'Иероглифы', max: 100 },
+  { name: 'pinyin', label: 'Пиньинь', max: 300 },
+  { name: 'translation', label: 'Перевод', max: 2000 }
+];
+
+function setPhotoStatus(element, message, state) {
+  element.textContent = message;
+  element.className = 'add-status ' + state;
+}
+
+function readPhoto(file) {
+  const extensionTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+  const extension = file.name.split('.').pop().toLowerCase();
+  const type = file.type || extensionTypes[extension];
+  if (!Object.values(extensionTypes).includes(type)) {
+    throw new Error('Выберите фото в формате JPEG, PNG или WebP.');
+  }
+  if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+    throw new Error('Выберите изображение размером до 5 МБ.');
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Не удалось прочитать фотографию.'));
+    reader.readAsDataURL(file.slice(0, file.size, type));
+  });
+}
+
+function makePhotoRow(word, index) {
+  const row = makeElement('fieldset', 'dictionary-photo-row');
+  row.append(makeElement('legend', '', 'Запись ' + (index + 1)));
+  for (const { name, label, max } of photoFields) {
+    const field = makeElement('div', 'add-word-field');
+    const id = 'dictionary-photo-' + index + '-' + name;
+    const caption = makeElement('label', '', label);
+    caption.htmlFor = id;
+    const input = makeElement('input');
+    input.type = 'text';
+    input.id = id;
+    input.name = name;
+    input.maxLength = max;
+    input.required = true;
+    input.value = word[name].replace(/\s+/g, ' ');
+    if (name === 'char') input.lang = 'zh';
+    field.append(caption, input);
+    row.append(field);
+  }
+  const remove = makeElement('button', 'add-cancel-btn', 'Убрать');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', 'Убрать запись ' + (index + 1));
+  remove.addEventListener('click', () => {
+    row.remove();
+    if (!photoRows.childElementCount) {
+      photoReview.hidden = true;
+      photoPreview.removeAttribute('src');
+      setPhotoStatus(photoStatus, 'Список пуст. Можно распознать другое фото.', '');
+      photoRecognize.focus();
+    }
+  });
+  row.append(remove);
+  return row;
+}
+
+photoRecognize.addEventListener('click', async () => {
+  const file = photoFile.files[0];
+  if (!file) {
+    setPhotoStatus(photoStatus, 'Сначала выберите фотографию.', 'error');
+    return;
+  }
+  const controls = [photoFile, photoRecognize, ...photoReview.elements];
+  controls.forEach(control => { control.disabled = true; });
+  setPhotoStatus(photoStatus, 'Распознаю фото…', 'loading');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 35000);
+  try {
+    if (!SITE_CONFIG.aiApiUrl || !SITE_CONFIG.aiSiteId) throw new Error('Не указаны настройки DeepSeek.');
+    const image = await readPhoto(file);
+    const response = await fetch(new URL('/dictionary/photo', SITE_CONFIG.aiApiUrl), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      signal: controller.signal,
+      body: JSON.stringify({ site: SITE_CONFIG.aiSiteId, image })
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(data?.error || 'Не удалось распознать фото. Попробуйте ещё раз.');
+    if (!Array.isArray(data?.words) || data.words.length > 50 || typeof data.hasMore !== 'boolean' ||
+        !data.words.every(word => word && photoFields.every(({ name, max }) =>
+          typeof word[name] === 'string' && word[name].length <= max))) {
+      throw new Error('Получен некорректный список слов. Попробуйте ещё раз.');
+    }
+    if (!data.words.length) throw new Error('Словарные записи не распознаны. Попробуйте более чёткий снимок.');
+    photoPreview.src = image;
+    photoRows.replaceChildren(...data.words.map(makePhotoRow));
+    photoMore.hidden = !data.hasMore;
+    photoReview.hidden = false;
+    setPhotoStatus(photoSaveStatus, '', '');
+    setPhotoStatus(photoStatus, 'Проверьте список и заполните пропущенные поля.', '');
+  } catch (error) {
+    let message = error.message;
+    if (controller.signal.aborted) {
+      message = 'Распознавание заняло слишком много времени. Пожалуйста, повторите попытку.';
+    } else if (error instanceof TypeError) {
+      message = 'Не удалось подключиться к сервису распознавания. Попробуйте ещё раз.';
+    }
+    setPhotoStatus(photoStatus, message, 'error');
+  } finally {
+    clearTimeout(timeout);
+    controls.forEach(control => { control.disabled = false; });
+  }
+});
+
+photoReview.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (addWordRequestPending || wordEditor?.saving) {
+    setPhotoStatus(photoSaveStatus, 'Дождитесь завершения другой записи в словарь и повторите попытку.', 'error');
+    return;
+  }
+  const words = [];
+  for (const row of photoRows.children) {
+    const word = {};
+    for (const { name, label, max } of photoFields) {
+      const input = row.querySelector('[name="' + name + '"]');
+      word[name] = cleanWordField(input.value);
+      if (!word[name] || word[name].length > max) {
+        setPhotoStatus(photoSaveStatus, row.firstElementChild.textContent + ' — проверьте поле «' + label + '».', 'error');
+        input.focus();
+        return;
+      }
+    }
+    words.push(word);
+  }
+  if (!words.length) return;
+
+  addWordRequestPending = true;
+  dictionaryMutationEpoch++;
+  const controls = [photoFile, photoRecognize, ...photoReview.elements];
+  controls.forEach(control => { control.disabled = true; });
+  setPhotoStatus(photoSaveStatus, 'Сохраняю список в Google Sheets…', 'loading');
+  try {
+    const { entries } = await requestSheets('addWords', words);
+    const savedLocally = rememberConfirmedSharedWords(entries.map(entry => entry.word));
+    const added = entries.filter(entry => entry.status === 'added').length;
+    const duplicates = entries.length - added;
+    photoReview.hidden = true;
+    photoRows.replaceChildren();
+    photoPreview.removeAttribute('src');
+    photoFile.value = '';
+    setPhotoStatus(photoStatus, '', '');
+    setPhotoStatus(photoSaveStatus, 'Добавлено: ' + added + '. Пропущено дублей: ' + duplicates + '.' +
+      (photoMore.hidden ? '' : ' Остальные записи можно загрузить отдельным снимком.') +
+      (savedLocally ? '' : ' Не удалось сохранить офлайн-копию.'), 'success');
+  } catch (error) {
+    setPhotoStatus(photoSaveStatus, error.message || 'Не удалось подтвердить сохранение в Google Sheets.', 'error');
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    addWordRequestPending = false;
+    dictionaryMutationEpoch++;
+    void refreshDictionaryFromSheets(true);
+  }
+});
+
 // Live shared dictionary; old custom entries stay separate from the shared snapshot.
 const SHARED_DICTIONARY_CACHE_KEY = SITE_CONFIG.sharedCacheKey;
 const CUSTOM_WORDS_KEY = SITE_CONFIG.customWordsKey;
@@ -1257,9 +1446,11 @@ function rebuildWorkingDictionary(focusWord) {
 }
 
 function rememberConfirmedSharedWord(word) {
-  if (!sharedDictionaryWords.some(existing => isExactWordMatch(existing, word))) {
-    sharedDictionaryWords.push({ ...word });
-  }
+  return rememberConfirmedSharedWords([word]);
+}
+
+function rememberConfirmedSharedWords(words) {
+  sharedDictionaryWords = uniqueDictionaryWords([...sharedDictionaryWords, ...words.map(word => ({ ...word }))]);
   const cached = storeConfirmedDictionary();
   rebuildWorkingDictionary();
   return cached;

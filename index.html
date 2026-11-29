@@ -151,6 +151,28 @@
     </div>
   </div>
 
+  <details class="add-word-section dictionary-photo">
+    <summary class="dictionary-heading">Добавить по фото</summary>
+    <div class="add-word-form">
+      <label for="dictionary-photo-file">Фото или скриншот словаря</label>
+      <input id="dictionary-photo-file" type="file"
+             accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+             aria-describedby="dictionary-photo-formats">
+      <p id="dictionary-photo-formats">JPEG, PNG или WebP до 5 МБ.</p>
+      <button id="dictionary-photo-recognize" class="lookup-btn" type="button">Распознать</button>
+      <p id="dictionary-photo-status" class="add-status" role="status"></p>
+      <form id="dictionary-photo-review" hidden>
+        <img id="dictionary-photo-preview" alt="Фото, по которому распознан список">
+        <p id="dictionary-photo-more" hidden>В списке первые 50 записей. Остальные можно загрузить отдельным снимком.</p>
+        <div id="dictionary-photo-rows"></div>
+        <div class="add-word-actions">
+          <button id="dictionary-photo-save" class="add-confirm-btn" type="submit">Добавить в Google Sheets</button>
+        </div>
+      </form>
+      <p id="dictionary-photo-save-status" class="add-status" role="status"></p>
+    </div>
+  </details>
+
   <div class="dict-search-wrap">
     <h3 class="dictionary-heading">Поиск по словарю</h3>
     <input type="text" class="dict-search-input" id="dict-search" placeholder="Введите иероглиф, пиньинь или русское слово…">
