@@ -307,12 +307,15 @@
   .add-word-field label { font-size: 14px; color: #2c3e50; min-width: 70px; font-weight: 600; }
   .add-word-field input { flex: 1; padding: 10px 14px; font-size: 16px; border: 1px solid #d0d5db; border-radius: 8px; outline: none; transition: border-color 0.2s; }
   .add-word-field input:focus { border-color: #3498db; }
+  .add-word-matches,
+  .dictionary-photo-duplicate:not(:empty) {
+    background: #fff4d6;
+    color: #624400;
+  }
   .add-word-matches {
     margin-top: 10px;
     padding: 10px 12px;
     border-radius: 8px;
-    background: #fff4d6;
-    color: #624400;
     overflow-wrap: anywhere;
   }
   .add-word-matches ul {
