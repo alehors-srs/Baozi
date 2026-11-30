@@ -1,13 +1,29 @@
 #!/usr/bin/env python3
-"""Build only public website assets; version the complete site bundle."""
+"""Build only public website assets and version the complete site bundle."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import shutil
 
-PUBLIC_FILES = ('index.html', 'site-config.js', 'app.js', 'sentences.js', 'app.css',
-                'words.js', 'names.js', 'manifest.json', 'sw.js')
-VERSIONED = ('site-config.js', 'app.js', 'sentences.js', 'app.css', 'words.js', 'names.js', 'manifest.json')
+if __package__:
+    from .build_file_app import DATA_SCRIPTS, FILE_APP, MODULE_FILES, render_file_app
+else:
+    from build_file_app import DATA_SCRIPTS, FILE_APP, MODULE_FILES, render_file_app
+
+JAVASCRIPT = (*DATA_SCRIPTS, *MODULE_FILES, FILE_APP)
+VERSIONED_ASSETS = ('app.css', 'manifest.json')
+PUBLIC_FILES = ('index.html', *VERSIONED_ASSETS, 'sw.js', *JAVASCRIPT)
+MEDIA_FOLDERS = ('images', 'fonts')
+EXTRA_FILES = ('CNAME', 'robots.txt', '404.html')
+BUILD_MARKER = '__SITE_BUILD__'
+JS_MARKER = '/* __SITE_JAVASCRIPT__ */ []'
+
+
+def require_replacement(source, old, new):
+    if source.count(old) != 1:
+        raise ValueError(f'Expected exactly one occurrence of {old}')
+    return source.replace(old, new)
 
 
 def prepare(root, output):
@@ -16,34 +32,48 @@ def prepare(root, output):
         raise ValueError('Output must not contain the source directory')
     if output.exists():
         raise ValueError('Output already exists; choose a new output directory')
-    required = [root / name for name in PUBLIC_FILES] + [root / 'images', root / 'fonts']
-    for path in required:
-        if not path.exists() or path.is_symlink():
-            raise ValueError(f'Missing asset or symbolic link: {path.name}')
-    assets = sorted([root / name for name in PUBLIC_FILES] +
-                    [p for folder in ('images', 'fonts') for p in (root / folder).rglob('*') if p.is_file()])
-    digest = hashlib.sha256()
+    for folder in (*MEDIA_FOLDERS, 'js'):
+        path = root / folder
+        if not path.is_dir() or path.is_symlink():
+            raise ValueError(f'Missing directory or symbolic link: {folder}')
+    extras = [name for name in EXTRA_FILES if (root / name).exists() or (root / name).is_symlink()]
+    assets = sorted([root / name for name in (*PUBLIC_FILES, *extras)] +
+                    [p for folder in MEDIA_FOLDERS for p in (root / folder).rglob('*')
+                     if p.is_file() or p.is_symlink()])
+    digest = hashlib.sha256(Path(__file__).read_bytes())
     for path in assets:
-        if path.is_symlink() or not path.resolve().is_relative_to(root):
-            raise ValueError('Symbolic links are not supported')
+        if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root):
+            raise ValueError(f'Missing asset or unsafe path: {path.relative_to(root)}')
         digest.update(path.relative_to(root).as_posix().encode() + b'\0' + path.read_bytes() + b'\0')
+    if (root / FILE_APP).read_text(encoding='utf-8') != render_file_app(root):
+        raise ValueError(f'{FILE_APP} is out of date. Run python scripts/build_file_app.py.')
     version = digest.hexdigest()[:20]
+    js_prefix = f'assets/{version}/'
+
+    html = require_replacement((root / 'index.html').read_text(encoding='utf-8'), BUILD_MARKER, version)
+    for name in DATA_SCRIPTS:
+        html = require_replacement(html, f'src="{name}"', f'src="{js_prefix}{name}"')
+    for name in ('app.js', FILE_APP):
+        html = require_replacement(html, f"'{name}'", f"'{js_prefix}{name}'")
+    for name in VERSIONED_ASSETS:
+        html = require_replacement(html, f'href="{name}"', f'href="{name}?v={version}"')
+
+    worker = require_replacement((root / 'sw.js').read_text(encoding='utf-8'), BUILD_MARKER, version)
+    worker = require_replacement(worker, JS_MARKER, json.dumps([
+        js_prefix + name for name in (*DATA_SCRIPTS, *MODULE_FILES)
+    ]))
+
     output.mkdir(parents=True)
-    for name in PUBLIC_FILES:
+    for name in (*VERSIONED_ASSETS, *extras):
         shutil.copyfile(root / name, output / name)
-    for folder in ('images', 'fonts'):
+    for name in JAVASCRIPT:
+        destination = output / (js_prefix + name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / name, destination)
+    for folder in MEDIA_FOLDERS:
         shutil.copytree(root / folder, output / folder)
-    for name in ('CNAME', 'robots.txt', '404.html'):
-        if (root / name).is_file():
-            shutil.copyfile(root / name, output / name)
-    html = (output / 'index.html').read_text(encoding='utf-8')
-    for name in VERSIONED:
-        html = html.replace(f'"{name}"', f'"{name}?v={version}"')
-    (output / 'index.html').write_text(html, encoding='utf-8')
-    worker = (output / 'sw.js').read_text(encoding='utf-8')
-    if worker.count('__SITE_BUILD__') != 1:
-        raise ValueError('Expected exactly one SW build marker')
-    (output / 'sw.js').write_text(worker.replace('__SITE_BUILD__', version), encoding='utf-8')
+    (output / 'index.html').write_text(html, encoding='utf-8', newline='\n')
+    (output / 'sw.js').write_text(worker, encoding='utf-8', newline='\n')
     (output / '.nojekyll').touch()
     print(f'Prepared {output.name}; bundle {version}')
     return version
@@ -59,4 +89,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-

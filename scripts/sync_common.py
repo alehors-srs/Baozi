@@ -6,11 +6,17 @@ from pathlib import Path
 import re
 import shutil
 
+if __package__:
+    from .build_file_app import FILE_APP, MODULE_FILES
+else:
+    from build_file_app import FILE_APP, MODULE_FILES
+
 # Workflows, settings, dictionaries, manifest and media are deliberately absent.
 COMMON_FILES = (
-    'index.html', 'app.css', 'app.js', 'sentences.js', 'sw.js',
+    'index.html', 'app.css', 'sw.js', *MODULE_FILES, FILE_APP,
+    'scripts/build_file_app.py', 'scripts/check_client_js.py',
     'scripts/prepare_site.py', 'scripts/sync_dictionary.py', 'scripts/sync_common.py',
-    'tests/test_sync_dictionary.py', 'tests/test_common_code.py',
+    'tests/test_sync_dictionary.py', 'tests/test_common_code.py', 'tests/test_client_contracts.py',
 )
 
 
@@ -26,11 +32,14 @@ def synchronize(source, target, source_sha):
         dest = target / name
         if dest.is_symlink() or not dest.resolve().is_relative_to(target):
             raise ValueError(f'Unsafe destination: {name}')
+    version_file = target / 'common-version.json'
+    if version_file.is_symlink() or (version_file.exists() and not version_file.is_file()):
+        raise ValueError('Unsafe destination: common-version.json')
     for name in COMMON_FILES:
         dest = target / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / name, dest)
-    (target / 'common-version.json').write_text(json.dumps({
+    version_file.write_text(json.dumps({
         'sourceRepository': 'alehors-srs/Baozi', 'sourceCommit': source_sha
     }, indent=2) + '\n', encoding='utf-8')
     print(f'Common code copied from alehors-srs/Baozi@{source_sha}')

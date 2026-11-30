@@ -1,7 +1,5 @@
 // Общий модуль Baozi и Chinese-quiz. Секретов и эталонных ответов до проверки здесь нет.
-(() => {
-  'use strict';
-  const config = window.TRAINER_CONFIG;
+function initializeSentencePractice({ config, snapshot, speakChinese }) {
   const byId = id => document.getElementById('sentences-' + id);
   const start = byId('start'), startBtn = byId('start-btn'), status = byId('status');
   const round = byId('round'), progress = byId('progress'), prompt = byId('prompt');
@@ -155,7 +153,7 @@
     startBtn.textContent = 'Готовим раунд…';
     try {
       if (!pendingJob) {
-        const words = window.TrainerDictionary?.snapshot();
+        const words = snapshot();
         if (!Array.isArray(words)) throw new Error('Не удалось загрузить словарь words.');
         pendingJob = { id: crypto.randomUUID(), words, started: false };
       }
@@ -302,12 +300,9 @@
     resetBtn.textContent = 'Новый раунд'; setStatus();
   });
   resetBtn.addEventListener('click', reset);
-})();
+}
 
-
-// Free analysis has its own request state and never reads TrainerDictionary.
-(() => {
-  'use strict';
+function initializeSentenceAnalysis(config) {
   const buttons = [...document.querySelectorAll('[data-practice-panel]')];
   const form = document.getElementById('analysis-form');
   if (!form) return;
@@ -387,7 +382,6 @@
     result.hidden = false;
   }
   async function request(path, job) {
-    const config = window.TRAINER_CONFIG;
     if (location.protocol === 'file:') throw new Error('Для работы DeepSeek откройте опубликованный сайт.');
     if (navigator.onLine === false) {
       const error = new Error('Нет подключения к интернету.'); error.code = 'CONNECTION'; throw error;
@@ -482,10 +476,10 @@
       submit.textContent = pending ? 'Продолжить ожидание' : 'Проанализировать';
     }
   });
-})();
+}
 
 // Подгонка названий переключателей: до двух строк.
-(() => {
+function initializeSentenceMenu() {
   const menu = document.querySelector('#tab9 .ai-practice-switch');
   if (!menu) return;
 
@@ -549,4 +543,12 @@
   }
 
   scheduleFit();
-})();
+}
+
+function initializeSentences({ config, snapshot, speakChinese }) {
+  initializeSentencePractice({ config, snapshot, speakChinese });
+  initializeSentenceAnalysis(config);
+  initializeSentenceMenu();
+}
+
+export { initializeSentences };
