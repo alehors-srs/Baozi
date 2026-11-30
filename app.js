@@ -1,3 +1,4 @@
+#baozi
 import { readConfig } from './js/config.js';
 import { initializeNavigation } from './js/navigation.js';
 import { speakChinese } from './js/speech.js';
