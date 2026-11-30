@@ -66,9 +66,9 @@ class DictionarySyncTests(unittest.TestCase):
             mtime = (root / 'words.js').stat().st_mtime_ns
             self.assertEqual(sync.synchronize(temp, fetch), [])
             self.assertEqual(mtime, (root / 'words.js').stat().st_mtime_ns)
-            self.assertIn('window.dictionary', (root / 'words.js').read_text())
-            self.assertIn('window.names', (root / 'names.js').read_text())
-            self.assertIn('nǐ', (root / 'words.js').read_text())
+            self.assertIn('window.dictionary', (root / 'words.js').read_text(encoding='utf-8'))
+            self.assertIn('window.names', (root / 'names.js').read_text(encoding='utf-8'))
+            self.assertIn('nǐ', (root / 'words.js').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

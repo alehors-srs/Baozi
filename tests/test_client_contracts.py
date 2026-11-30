@@ -1,0 +1,364 @@
+"""Regression tests at the boundaries between Baozi's client modules."""
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from scripts import build_file_app, prepare_site
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PageAssets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == 'script' and 'src' in values:
+            self.scripts.append(values['src'])
+
+
+class ClientContractTests(unittest.TestCase):
+    def run_js(self, script, *args):
+        result = subprocess.run(
+            ['node', '--input-type=module', '-e', script, *map(str, args)],
+            cwd=ROOT, encoding='utf-8', capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_dictionary_reference_snapshot_duplicates_and_stale_refresh(self):
+        self.run_js(r"""
+import assert from 'node:assert/strict';
+import { createDictionaryStore } from './js/dictionary-store.js';
+import { checkAnswer, checkPinyin, isExactWordMatch, normalizeWordPinyin, uniqueDictionaryWords } from './js/utils.js';
+
+const document = new EventTarget();
+document.hidden = false;
+globalThis.document = document;
+globalThis.window = new EventTarget();
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+
+const word = (char, pinyin, translation) => ({ char, pinyin, translation });
+const cached = word('你', 'nǐ', 'ты');
+const local = word('好', 'hǎo', 'хорошо');
+const added = word('猫', 'māo', 'кошка');
+const duplicate = word(' 你\u200B ', ' NĬ ', ' ТЫ ');
+const alternate = word('你', 'nǐ', 'Вы');
+assert(isExactWordMatch(cached, duplicate));
+assert.equal(normalizeWordPinyin(' NĬ '), 'nǐ');
+assert.deepEqual(uniqueDictionaryWords([cached, duplicate, alternate]), [cached, alternate]);
+assert(checkAnswer('  ВЕРНО! ', 'правильно;верно'));
+assert(checkPinyin('ni3', 'nǐ'));
+assert(!checkPinyin('ní hao', 'nǐ'));
+
+const config = { customWordsKey: 'BAOZI_custom_words', sharedCacheKey: 'BAOZI_shared_dictionary_v1' };
+const otherKey = 'Chinese-quiz_custom_words';
+const storage = new Map([
+  [config.customWordsKey, JSON.stringify([local, duplicate, local])],
+  [config.sharedCacheKey, JSON.stringify({ words: [cached], version: 'a', savedAt: 123 })],
+  [otherKey, JSON.stringify([alternate])]
+]);
+globalThis.localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) };
+const dictionary = [word('李', 'lǐ', 'Ли')];
+window.dictionary = dictionary;
+const reads = [], changes = [];
+const store = createDictionaryStore({
+  config, dictionary,
+  requestSheets(action) {
+    assert.equal(action, 'getDictionary');
+    return new Promise(resolve => reads.push(resolve));
+  },
+  onChange(focusWord) { changes.push({ snapshot: store.snapshot(), focusWord }); }
+});
+store.initialize();
+assert.strictEqual(store.words, dictionary);
+assert.strictEqual(window.dictionary, dictionary);
+assert.deepEqual(dictionary, [cached, local]);
+assert.deepEqual(JSON.parse(storage.get(config.customWordsKey)), [local]);
+assert(store.sharedEntries().has(dictionary[0]));
+assert(!store.sharedEntries().has(dictionary[1]));
+assert.equal(reads.length, 1);
+const startedRound = store.snapshot();
+
+store.beginMutation('add');
+assert(store.isAdding());
+assert(!store.isEditing());
+assert(store.rememberConfirmedSharedWord(added));
+store.finishMutation();
+assert(!store.isAdding());
+reads[0]({ version: 'b'.repeat(64), words: [cached] });
+await new Promise(resolve => setTimeout(resolve, 20));
+
+assert.equal(reads.length, 2);
+assert.deepEqual(dictionary, [cached, added, local]);
+reads[1]({ version: 'c'.repeat(64), words: [cached, added, alternate] });
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.deepEqual(dictionary, [cached, added, alternate, local]);
+assert.deepEqual(startedRound, [cached, local]);
+assert.notStrictEqual(startedRound[0], dictionary[0]);
+assert.deepEqual(JSON.parse(storage.get(otherKey)), [alternate]);
+assert.equal(JSON.parse(storage.get(config.sharedCacheKey)).version, 'c'.repeat(64));
+
+store.beginMutation('edit');
+const edited = word('猫', 'māo', 'кот');
+assert(store.replaceConfirmedSharedWord(added, edited));
+store.rebuildWorkingDictionary(edited);
+assert.deepEqual(dictionary, [cached, edited, alternate, local]);
+assert.deepEqual(changes.at(-1), { snapshot: dictionary, focusWord: edited });
+store.finishMutation();
+""")
+
+    def test_sheets_transport_validates_responses_and_cleans_up(self):
+        self.run_js(r"""
+import assert from 'node:assert/strict';
+import { createSheetsApi } from './js/sheets-api.js';
+
+globalThis.window = new EventTarget();
+globalThis.location = { origin: 'https://trainer.example' };
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+const posts = [], timers = new Map();
+let timerId = 0;
+globalThis.setTimeout = (fn, delay) => { timers.set(++timerId, { fn, delay }); return timerId; };
+globalThis.clearTimeout = id => timers.delete(id);
+globalThis.document = {
+  body: { append(frame, form) { form.frame = frame; } },
+  createElement(tag) {
+    return {
+      tag, removed: false,
+      appendChild(input) { this.input = input; },
+      remove() { this.removed = true; },
+      submit() { posts.push({ form: this, frame: this.frame, payload: JSON.parse(this.input.value) }); }
+    };
+  }
+};
+const endpoint = 'https://script.google.com/macros/s/test/exec';
+const { requestSheets, sendWordToSheets } = createSheetsApi({ sheetsWebAppUrl: endpoint, siteUrl: location.origin + '/Baozi/' });
+const sample = { char: '你', pinyin: 'nǐ', translation: 'ты' };
+const changed = { ...sample, translation: 'Вы' };
+function message(data, origin = 'https://sandbox-script.googleusercontent.com') {
+  window.dispatchEvent(Object.assign(new Event('message'), { origin, data }));
+}
+function reply(post, result, origin) {
+  message({ type: 'baozi-sheets-result', requestId: post.payload.requestId, ...result }, origin);
+}
+
+const add = sendWordToSheets(sample);
+let [post] = posts;
+assert.deepEqual(post.payload, { action: 'addWord', word: sample, requestId: post.payload.requestId });
+assert.match(post.payload.requestId, /^[a-f0-9]{32}$/);
+assert.equal(post.form.method, 'POST');
+assert.equal(post.form.action, endpoint);
+assert.equal(post.form.target, post.frame.name);
+assert.equal(post.form.input.name, 'payload');
+assert.equal([...timers.values()][0].delay, 45000);
+reply(post, { status: 'added', word: changed }, 'https://unrelated.example');
+reply(post, { requestId: 'stale', status: 'added', word: changed });
+assert(!post.form.removed);
+reply(post, { status: 'duplicate', word: { ...sample, pinyin: 'nĭ' } });
+assert.equal((await add).status, 'duplicate');
+assert(post.form.removed && post.frame.removed && !timers.size);
+
+const edit = requestSheets('updateWord', changed, sample);
+post = posts.at(-1);
+assert.deepEqual(post.payload, { action: 'updateWord', requestId: post.payload.requestId, word: changed, originalWord: sample });
+assert.notEqual(post.payload.requestId, posts[0].payload.requestId);
+reply(post, { status: 'updated', word: changed }, 'https://script.google.com');
+assert.deepEqual((await edit).word, changed);
+
+const batch = requestSheets('addWords', [sample, changed]);
+post = posts.at(-1);
+assert.deepEqual(post.payload, { action: 'addWords', requestId: post.payload.requestId, words: [sample, changed] });
+reply(post, { status: 'batch', entries: [{ status: 'added', word: changed }, { status: 'duplicate', word: sample }] });
+await assert.rejects(batch, /Некорректный|некорректный/);
+assert(post.form.removed && post.frame.removed);
+
+const read = requestSheets('getDictionary');
+post = posts.at(-1);
+assert.deepEqual(post.payload, { action: 'getDictionary', requestId: post.payload.requestId });
+reply(post, { status: 'dictionary', version: 'a'.repeat(64), words: [sample] });
+assert.deepEqual((await read).words, [sample]);
+
+const timeout = sendWordToSheets(sample);
+post = posts.at(-1);
+[...timers.values()][0].fn();
+await assert.rejects(timeout, /Подтверждение не получено/);
+assert(post.form.removed && post.frame.removed && !timers.size);
+""")
+
+    def test_dictionary_ai_requests_preserve_paths_payload_and_signal(self):
+        self.run_js(r"""
+import assert from 'node:assert/strict';
+import { createAiApi } from './js/ai-api.js';
+const requests = [];
+let response;
+globalThis.fetch = async (url, init) => { requests.push([url, init]); return response.clone(); };
+const api = createAiApi({ aiApiUrl: 'https://worker.example/ignored', aiSiteId: 'chinese-quiz' });
+const signal = new AbortController().signal;
+const option = { char: '猫', pinyin: 'māo', translation: 'кошка' };
+response = Response.json({ options: [option, { ...option, pinyin: '' }] });
+assert.deepEqual(await api.fetchWordOptions('кошка', 'ru-zh', signal), [option]);
+for (const [direction, query] of [['ru-zh', 'кошка'], ['zh-ru', '猫']]) {
+  if (direction === 'zh-ru') await api.fetchWordOptions(query, direction, signal);
+  const [url, init] = requests.at(-1);
+  assert.equal(url.href, 'https://worker.example/dictionary/lookup');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.cache, 'no-store');
+  assert.equal(init.headers['Content-Type'], 'application/json');
+  assert.strictEqual(init.signal, signal);
+  assert.deepEqual(JSON.parse(init.body), { site: 'chinese-quiz', query, direction });
+}
+response = Response.json({ code: 'TIMEOUT' }, { status: 504 });
+await assert.rejects(api.fetchWordOptions('猫', 'zh-ru', signal), /повторите попытку/);
+const photo = { words: [option], hasMore: false };
+response = Response.json(photo);
+assert.deepEqual(await api.fetchPhotoWords('image-data', signal), photo);
+const [url, init] = requests.at(-1);
+assert.equal(url.href, 'https://worker.example/dictionary/photo');
+assert.strictEqual(init.signal, signal);
+assert.deepEqual(JSON.parse(init.body), { site: 'chinese-quiz', image: 'image-data' });
+""")
+
+    def test_build_paths_and_service_worker_update_are_release_consistent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'site'
+            version = prepare_site.prepare(ROOT, path)
+            html = (path / 'index.html').read_text(encoding='utf-8')
+            parser = PageAssets()
+            parser.feed(html)
+            prefix = f'assets/{version}/'
+            self.assertEqual(
+                [url for url in parser.scripts if not url.startswith('https://')],
+                [prefix + name for name in build_file_app.DATA_SCRIPTS],
+            )
+            self.assertIn(f"script.src = '{prefix}app.js'", html)
+            self.assertIn(f"script.src = '{prefix}app.file.js'", html)
+            self.assertEqual(
+                {p.relative_to(path / prefix).as_posix() for p in (path / prefix).rglob('*.js')},
+                set(prepare_site.JAVASCRIPT),
+            )
+            for name in build_file_app.MODULE_FILES:
+                source = (path / prefix / name).read_text(encoding='utf-8')
+                for specifier in re.findall(r"^import .* from '([^']+)';", source, re.MULTILINE):
+                    self.assertTrue(((path / prefix / name).parent / specifier).is_file(), (name, specifier))
+            worker = (path / 'sw.js').read_text(encoding='utf-8')
+            manifest = re.search(r'^const JAVASCRIPT_FILES = (\[.*\]);$', worker, re.MULTILINE)
+            self.assertIsNotNone(manifest)
+            self.assertEqual(
+                json.loads(manifest[1]), [prefix + name for name in (*build_file_app.DATA_SCRIPTS, *build_file_app.MODULE_FILES)]
+            )
+            self.run_js(r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+const [root, version] = process.argv.slice(1);
+const worker = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+for (const site of ['Baozi', 'chinese-quiz']) {
+  const scope = 'https://trainer.example/' + site + '/';
+  const neighbor = site === 'Baozi' ? 'chinese-quiz' : 'Baozi';
+  const key = 'chinese-trainer:' + scope + ':';
+  const versions = { old: '1'.repeat(20), incomplete: '2'.repeat(20), sibling: '3'.repeat(20) };
+  const sibling = 'chinese-trainer:https://trainer.example/' + neighbor + '/:' + versions.sibling;
+  const keys = new Map(), handlers = new Map();
+  const url = file => new URL(file, scope).href;
+  const cacheKey = request => typeof request === 'string' ? request : request.url;
+  const moduleUrl = url('assets/' + version + '/js/hanzi.js');
+  const indexUrl = url('index.html');
+  let loadFailure, wrongMime, staleHtml, offline = false, installs = 0, claims = 0;
+  let realNetwork = 0;
+  async function response(request) {
+    realNetwork++;
+    const address = new URL(request.url);
+    const file = address.pathname.slice(new URL(scope).pathname.length);
+    if (offline) throw Error('offline');
+    if (loadFailure === request.url) return new Response('missing', { status: 404 });
+    if (request.url === indexUrl && staleHtml) return new Response('<html>previous build</html>');
+    const body = fs.readFileSync(path.join(root, file));
+    return new Response(body, {
+      headers: { 'Content-Type': file.endsWith('.js') && wrongMime !== request.url ? 'text/javascript' : 'text/html' }
+    });
+  }
+  async function open(name) {
+    if (!keys.has(name)) keys.set(name, new Map());
+    const cache = keys.get(name);
+    return {
+      async addAll(requests) {
+        const responses = await Promise.all(requests.map(response));
+        if (responses.some(answer => !answer.ok)) throw Error('precache failure');
+        requests.forEach((request, index) => cache.set(request.url, responses[index]));
+      },
+      async match(request) { return cache.get(cacheKey(request))?.clone(); },
+      async put(request, value) { cache.set(cacheKey(request), value.clone()); }
+    };
+  }
+  const caches = {
+    open, async keys() { return [...keys.keys()]; },
+    async delete(name) { return keys.delete(name); },
+    async match(request, { cacheName }) {
+      return keys.get(cacheName)?.get(cacheKey(request))?.clone();
+    }
+  };
+  vm.runInNewContext(worker, {
+    URL, Request, Response, caches, fetch: response,
+    self: {
+      registration: { scope }, location: new URL(scope),
+      skipWaiting: async () => { installs++; },
+      clients: { claim: async () => { claims++; } },
+      addEventListener(type, handler) { handlers.set(type, handler); }
+    }
+  });
+  const trigger = (type, options = {}) => {
+    let result;
+    handlers.get(type)({ ...options, waitUntil(p) { result = p; }, respondWith(p) { result = p; } });
+    return result;
+  };
+  const old = await open(key + versions.old);
+  const oldUrl = url('app.js?v=' + versions.old);
+  await old.put(oldUrl, new Response('classic app'));
+  await old.put(indexUrl, new Response('old page'));
+  await open(key + versions.incomplete);
+  await open(sibling);
+  await open('baozi-v2-reggae');
+
+  loadFailure = moduleUrl;
+  await assert.rejects(trigger('install'), /precache failure/);
+  assert.equal(installs, 0);
+  loadFailure = null;
+  staleHtml = true;
+  await assert.rejects(trigger('install'), /does not match/);
+  assert.equal(installs, 0);
+  staleHtml = false;
+  wrongMime = moduleUrl;
+  await assert.rejects(trigger('install'), /MIME/);
+  assert.equal(installs, 0);
+  wrongMime = null;
+  await trigger('install');
+  assert.equal(installs, 1);
+  await trigger('activate');
+  assert.equal(claims, 1);
+  assert(keys.has(key + versions.old));
+  assert(keys.has(sibling));
+  assert(!keys.has(key + versions.incomplete));
+  assert.equal(keys.has('baozi-v2-reggae'), site !== 'Baozi');
+
+  offline = true;
+  const networkCount = realNetwork;
+  const request = (href, mode = 'same-origin') => ({ request: { url: href, method: 'GET', mode } });
+  assert.match(await (await trigger('fetch', request(scope, 'navigate'))).text(), new RegExp(version));
+  assert.match(await (await trigger('fetch', request(moduleUrl))).text(), /initializeHanziPractice/);
+  assert.equal(await (await trigger('fetch', request(oldUrl))).text(), 'classic app');
+  assert.equal(trigger('fetch', request(moduleUrl + '?unexpected=1')), undefined);
+  assert.equal(trigger('fetch', request(url('private'))), undefined);
+  assert.equal(trigger('fetch', request('https://trainer.example/' + neighbor + '/')), undefined);
+  assert.equal(realNetwork, networkCount);
+}
+""", path, version)
+
+
+if __name__ == '__main__':
+    unittest.main()

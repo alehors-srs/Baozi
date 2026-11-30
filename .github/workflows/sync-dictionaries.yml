@@ -35,12 +35,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Test CSV validation
+      - name: Test client and dictionary code
         run: |
           python -m unittest discover -s tests -v
-          node --check site-config.js
-          node --check app.js
-          node --check sw.js
+          python scripts/build_file_app.py --check
+          python scripts/check_client_js.py
 
       - name: Synchronize both dictionaries
         run: python scripts/sync_dictionary.py

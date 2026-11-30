@@ -1,6 +1,6 @@
-import importlib.util
 import json
 import subprocess
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,16 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def module(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / 'scripts' / (name + '.py'))
-    result = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(result)
-    return result
-
-
-common = module('sync_common')
-prepare = module('prepare_site')
-dictionary = module('sync_dictionary')
+from scripts import build_file_app, prepare_site as prepare, sync_common as common, sync_dictionary as dictionary
 
 
 class CommonCodeTests(unittest.TestCase):
@@ -29,7 +20,7 @@ class CommonCodeTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('shared ' + name)
             preserved = ('site-config.js', 'words.js', 'names.js', 'manifest.json',
-                         'images/background.jpg', '.github/workflows/sync-dictionaries.yml')
+                         'images/background.jpg', '.github/workflows/sync-dictionaries.yml', '.github/workflows/update-common-code.yml')
             for name in preserved:
                 path = target / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,7 +28,8 @@ class CommonCodeTests(unittest.TestCase):
             common.synchronize(source, target, 'a' * 40)
             for name in preserved:
                 self.assertEqual((target / name).read_text(), 'own ' + name)
-            self.assertEqual((target / 'app.js').read_text(), 'shared app.js')
+            for name in common.COMMON_FILES:
+                self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
             self.assertEqual(json.loads((target / 'common-version.json').read_text())['sourceCommit'], 'a' * 40)
 
     def test_incomplete_source_does_not_change_target(self):
@@ -60,7 +52,12 @@ class CommonCodeTests(unittest.TestCase):
             target.mkdir()
             outside = Path(temp) / 'outside'
             outside.write_text('keep')
-            (target / 'index.html').symlink_to(outside)
+            try:
+                (target / 'index.html').symlink_to(outside)
+            except OSError as error:
+                if getattr(error, 'winerror', None) == 1314:
+                    self.skipTest('Windows account cannot create symbolic links')
+                raise
             with self.assertRaises(ValueError):
                 common.synchronize(source, target, 'a' * 40)
             self.assertEqual(outside.read_text(), 'keep')
@@ -70,18 +67,30 @@ class CommonCodeTests(unittest.TestCase):
             root = Path(temp) / 'root'
             root.mkdir()
             for name in prepare.PUBLIC_FILES:
-                (root / name).write_text('<script src="site-config.js"></script>' if name == 'index.html'
-                                         else '__SITE_BUILD__' if name == 'sw.js' else name)
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, path)
             for folder in ('images', 'fonts', 'scripts'):
                 (root / folder).mkdir()
                 (root / folder / 'sample').write_text('sample')
             first, second = Path(temp) / 'first', Path(temp) / 'second'
             version = prepare.prepare(root, first)
-            self.assertIn('?v=' + version, (first / 'index.html').read_text())
-            self.assertNotIn('__SITE_BUILD__', (first / 'sw.js').read_text())
+            self.assertIn('?v=' + version, (first / 'index.html').read_text(encoding='utf-8'))
+            self.assertNotIn('__SITE_BUILD__', (first / 'sw.js').read_text(encoding='utf-8'))
             self.assertFalse((first / 'scripts').exists())
             (root / 'site-config.js').write_text('different site')
-            self.assertNotEqual(version, prepare.prepare(root, second))
+            second_version = prepare.prepare(root, second)
+            self.assertNotEqual(version, second_version)
+            third = Path(temp) / 'third'
+            module_path = root / 'js' / 'utils.js'
+            with module_path.open('a', encoding='utf-8') as file:
+                file.write('\n// A module-only change.\n')
+            with self.assertRaisesRegex(ValueError, 'is out of date'):
+                prepare.prepare(root, third)
+            (root / build_file_app.FILE_APP).write_text(build_file_app.render_file_app(root), encoding='utf-8')
+            third_version = prepare.prepare(root, third)
+            self.assertNotEqual(third_version, version)
+            self.assertNotEqual(third_version, second_version)
 
     def test_local_configuration_has_two_csv_sources_and_separate_keys(self):
         urls = dictionary.load_sources(ROOT / 'site-config.js')
@@ -101,15 +110,12 @@ class CommonCodeTests(unittest.TestCase):
     def test_hanzi_practice_input_pool_reinforcement_and_ime(self):
         # Execute the real logic without a DOM, network, or pinyin dependency.
         script = r"""
-const fs = require('node:fs');
-const vm = require('node:vm');
-const assert = require('node:assert/strict');
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import { HanziPractice as p } from './js/hanzi.js';
 const context = { window: {} };
 vm.createContext(context);
-const source = fs.readFileSync('app.js', 'utf8');
-const logic = source.split('// === HANZI PRACTICE:')[1].split('\nfunction initializeHanziPractice()')[0];
-vm.runInContext('// === HANZI PRACTICE:' + logic + '\nthis.practice = HanziPractice;', context);
-const p = context.practice;
 assert(p.check('你', '你'));
 assert(p.check(' \n你\u3000', '你'));
 for (const input of ['妳', '他', '你你', '你好', 'ni3', 'nǐ', 'Ты', '', ' ', '😀', '<script>']) {
@@ -168,19 +174,15 @@ assert(p.canSubmit(false, 100, 200)); // deliberate later Enter submits
 assert(p.canSubmit(false, -Infinity, 0));
 console.log('Hanzi input: exact matches, unique pool, new characters, snapshots, 10/25 cards, repeated reinforcement and IME OK');
 """
-        result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
+        result = subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT, text=True, encoding='utf-8', capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 
     def test_hanzi_history_and_audio_cancellation(self):
         script = r"""
-const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
-const context = {};
-vm.createContext(context);
-const logic = fs.readFileSync('app.js', 'utf8').split('// === HANZI PRACTICE:')[1].split('\nfunction initializeHanziPractice()')[0];
-vm.runInContext('// === HANZI PRACTICE:' + logic + '\nthis.practice = HanziPractice;', context);
-const p = context.practice;
+import assert from 'node:assert/strict';
+import { HanziPractice as p } from './js/hanzi.js';
 const cards = Array.from('你好我他她国人天大中', char => ({ char }));
 const round = p.begin(p.createRound(cards, 10, a => [...a]));
 assert.equal(p.previous(round, ''), false);
@@ -270,18 +272,18 @@ sync.schedule(true,'大');run(505);assert.equal(syncAdvances,1);
 sync.cancel();playback.cancel();
 console.log('Hanzi: immutable history, drafts, reinforcement, audio end/timeout/mute/replay/cancel races OK');
 """
-        result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
+        result = subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT, text=True, encoding='utf-8', capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 
     def test_hanzi_all_readings_examples_and_snapshot(self):
         script = r"""
-const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import { HanziPractice as p } from './js/hanzi.js';
 const context={window:{}};vm.createContext(context);
-const logic=fs.readFileSync('app.js','utf8').split('// === HANZI PRACTICE:')[1].split('\nfunction initializeHanziPractice()')[0];
-vm.runInContext('// === HANZI PRACTICE:'+logic+'\nthis.p=HanziPractice;',context);
-const p=context.p;
 // Test doubles exercise the provider contract without a bundled reading dictionary.
 const provider={pinyin(char) {
   if(char==='你') return ['nǐ'];
@@ -345,7 +347,7 @@ const accepted=p.answer(round,first.char);
 assert.equal(accepted.correct,true);assert.equal(accepted.readings.join(','),originalReadings);
 console.log('Hanzi pinyin: provider readings, unavailable provider, name/word examples, metadata snapshots OK');
 """
-        result=subprocess.run(['node','-e',script],cwd=ROOT,text=True,capture_output=True)
+        result=subprocess.run(['node','-e',script],cwd=ROOT,text=True,encoding='utf-8',capture_output=True)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
 
