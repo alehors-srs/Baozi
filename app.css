@@ -38,6 +38,8 @@
   .card-body input:focus { border-color: #3498db; }
   .word-answer { margin-top: 8px; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
   .word-answer .test-pinyin { margin: 0 0 4px; }
+  .card.correct .word-answer .test-pinyin { color: #27ae60; }
+  .card.wrong .word-answer .test-pinyin { color: #e74c3c; }
   .word-answer .test-option { padding: 6px 12px; }
   .hint { font-size: 16px; color: #95a5a6; margin-top: 6px; display: none; }
   .hint.show { display: block; }

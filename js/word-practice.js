@@ -1,6 +1,8 @@
 import { ANSWER_FEEDBACK_DELAY_MS, checkAnswer, checkPinyin, makeElement, shuffle } from './utils.js';
 import { makeSpeakButton } from './speech.js';
 
+const WORD_FEEDBACK_DELAY_MS = ANSWER_FEEDBACK_DELAY_MS * 1.5;
+
 function initializeWordPractice(dictionary) {
   // Сохраняем фокус в поле при нажатии подсказки или озвучки.
   document.addEventListener('pointerdown', event => {
@@ -75,7 +77,7 @@ function initializeWordPractice(dictionary) {
     state.timer = setTimeout(() => {
       state.timer = null;
       moveQuizNext(state, render, buttonId);
-    }, ANSWER_FEEDBACK_DELAY_MS);
+    }, WORD_FEEDBACK_DELAY_MS);
   }
 
   function resumeQuizTransition(panelId) {
@@ -112,11 +114,12 @@ function initializeWordPractice(dictionary) {
       return;
     }
 
-    card.classList.add(correct ? 'correct' : 'wrong');
+    const feedbackClass = correct ? 'correct' : 'wrong';
+    card.classList.add(feedbackClass);
     const answer = makeElement('div', 'word-answer');
     answer.append(
       makeElement('div', 'test-pinyin', item.pinyin || '—'),
-      makeElement('div', 'test-option correct', item.translation)
+      makeElement('div', 'test-option ' + feedbackClass, reverse ? item.char : item.translation)
     );
     card.querySelector('.card-body').appendChild(answer);
     input.focus({ preventScroll: true });
