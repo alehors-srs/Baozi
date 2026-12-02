@@ -1,4 +1,4 @@
-function initializeNavigation(showQuizStart) {
+function initializeNavigation(wordPractice) {
   // Подгоняем названия по ширине после загрузки шрифта и изменения экрана.
   const sectionMenu = document.querySelector('.tabs');
   let sectionLabelFrame = null;
@@ -44,8 +44,10 @@ function initializeNavigation(showQuizStart) {
   const sectionNavigation = document.getElementById('section-navigation');
   const backToSectionsButton = document.getElementById('back-to-sections');
   let lastSectionButton = null;
+  let activeWordPanel;
 
   backToSectionsButton.addEventListener('click', () => {
+    wordPractice.pause();
     document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
       section.classList.remove('active');
     });
@@ -63,6 +65,7 @@ function initializeNavigation(showQuizStart) {
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
       const sectionId = tab.dataset.tab;
+      if (sectionId !== 'tab-words') wordPractice.pause();
 
       document.querySelectorAll('.tab').forEach(button => {
         const selected = button === tab;
@@ -74,6 +77,7 @@ function initializeNavigation(showQuizStart) {
         section.classList.toggle('active', section.id === sectionId);
       });
 
+      if (sectionId === 'tab-words') wordPractice.resume(activeWordPanel);
       lastSectionButton = tab;
       sectionMenu.hidden = true;
       sectionNavigation.hidden = false;
@@ -88,6 +92,8 @@ function initializeNavigation(showQuizStart) {
   wordPanelButtons.forEach(button => {
     button.addEventListener('click', () => {
       const panelId = button.dataset.wordPanel;
+      if (panelId !== activeWordPanel) wordPractice.pause();
+      activeWordPanel = panelId;
       wordPanelButtons.forEach(item => {
         const selected = item === button;
         const panel = document.getElementById(item.dataset.wordPanel);
@@ -96,9 +102,10 @@ function initializeNavigation(showQuizStart) {
         panel.classList.toggle('active', selected);
       });
       if (!initializedSections.has(panelId)) {
-        showQuizStart(panelId === 'tab2' ? '2' : '');
+        wordPractice.showStart(panelId === 'tab2' ? '2' : '');
         initializedSections.add(panelId);
       }
+      wordPractice.resume(panelId);
     });
   });
 
