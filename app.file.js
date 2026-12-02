@@ -208,9 +208,10 @@ function normalize(s) {
 }
 
 function checkAnswer(user, correct) {
-  const u = normalize(user);
+  const removeNotes = text => text.replace(/\([^()]*\)|（[^（）]*）/g, ' ');
+  const u = normalize(removeNotes(user));
   if (!u) return false;
-  const variants = correct.split(/[;,]/).map(v => normalize(v));
+  const variants = removeNotes(correct).split(/[;,]/).map(v => normalize(v));
   return variants.some(v => v === u);
 }
 
