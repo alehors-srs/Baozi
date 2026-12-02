@@ -1,318 +1,234 @@
 import { ANSWER_FEEDBACK_DELAY_MS, checkAnswer, checkPinyin, makeElement, shuffle } from './utils.js';
-import { makeSpeakButton } from './speech.js';
-
-const WORD_FEEDBACK_DELAY_MS = ANSWER_FEEDBACK_DELAY_MS * 1.5;
+import { speakChinese } from './speech.js';
 
 function initializeWordPractice(dictionary) {
-  // Сохраняем фокус в поле при нажатии подсказки или озвучки.
-  document.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    if (!(event.target instanceof Element)) return;
+  function initializeMode(reverse = false) {
+    const suffix = reverse ? '2' : '';
+    const element = id => document.getElementById(id + suffix);
+    const quiz = element('quiz');
+    const banner = element('result-banner');
+    const restart = element('new-btn');
 
-    const control = event.target.closest('.hint-link, .speak-btn');
-    if (!control) return;
+    // Поле ввода остаётся в DOM при переходах, чтобы сохранить фокус и экранную клавиатуру.
+    const progress = makeElement('div', 'quiz-progress-text');
+    const navigation = makeElement('div', 'test-navigation');
+    navigation.setAttribute('role', 'group');
+    navigation.setAttribute('aria-label', 'Просмотр карточек');
+    const speaker = makeElement('button', 'speak-btn', '🔊');
+    speaker.type = 'button';
+    speaker.setAttribute('aria-label', 'Прослушать слово');
+    const previous = makeElement('button', 'test-prev-btn', '← Предыдущая');
+    previous.type = 'button';
+    const next = makeElement('button', 'test-prev-btn', 'Следующая →');
+    next.type = 'button';
+    navigation.append(previous, next);
 
-    const card = control.closest('#quiz .card, #quiz2 .card');
-    if (!card) return;
-
-    const input = card.querySelector('input');
-    if (!input || document.activeElement !== input) return;
-
-    // Не переключаем фокус; действие выполняет существующий обработчик click.
-    event.preventDefault();
-  }, { passive: false });
-
-  function cancelQuizTransition(state) {
-    clearTimeout(state.timer);
-    state.timer = null;
-  }
-
-  function resetQuizTransition(state, buttonId) {
-    cancelQuizTransition(state);
-    document.getElementById(buttonId).disabled = false;
-  }
-
-  // Обновляем существующую карточку, не удаляя поле ввода из документа.
-  function updateQuizCardInPlace(quiz, state, focusInput, reverse = false) {
-    const card = quiz.querySelector('.card');
-    if (!card || state.idx >= state.items.length) return false;
-    const item = state.items[state.idx];
-    quiz.querySelector('.quiz-progress-text').textContent =
-      'Слово ' + (state.idx + 1) + ' из ' + state.items.length;
-    card.classList.remove('correct', 'wrong');
-    card.querySelector('.word-answer')?.remove();
-    card.querySelector('.char').textContent = reverse ? item.translation : item.char;
-    const speaker = card.querySelector('.speak-btn');
-    speaker.replaceWith(makeSpeakButton(item.char, 'speak-btn'));
-    const input = card.querySelector('input');
-    input.value = '';
-    if (reverse) {
-      input.dataset.pinyin = item.pinyin;
-      input.dataset.char = item.char;
-    } else {
-      input.dataset.correct = item.translation;
-      input.dataset.pinyin = item.pinyin || '';
-    }
-    const hint = card.querySelector('.hint');
-    hint.classList.remove('show');
-    hint.textContent = reverse
-      ? 'Пиньинь: ' + item.pinyin + ' | Иероглиф: ' + item.char
-      : 'Пиньинь: ' + (item.pinyin || '—') + ' | Перевод: ' + item.translation;
-    card.querySelector('.hint-link').textContent = 'показать ответ';
-    if (focusInput && quiz.getClientRects().length > 0) {
-      input.focus({ preventScroll: true });
-    }
-    return true;
-  }
-
-  function moveQuizNext(state, render, buttonId) {
-    state.idx++;
-    document.getElementById(buttonId).disabled = state.idx >= state.items.length;
-    render(true);
-  }
-
-  function scheduleQuizNext(state, render, buttonId) {
-    if (state.timer !== null || state.results.length <= state.idx) return;
-    document.getElementById(buttonId).disabled = true;
-    state.timer = setTimeout(() => {
-      state.timer = null;
-      moveQuizNext(state, render, buttonId);
-    }, WORD_FEEDBACK_DELAY_MS);
-  }
-
-  function resumeQuizTransition(panelId) {
-    if (panelId === 'tab1') scheduleQuizNext(quiz1State, renderQuizCard, 'next-btn');
-    if (panelId === 'tab2') scheduleQuizNext(quiz2State, renderQuiz2Card, 'next-btn2');
-  }
-
-  function pauseQuizTransitions() {
-    cancelQuizTransition(quiz1State);
-    cancelQuizTransition(quiz2State);
-  }
-
-  function submitAnswer(state, cardId, render, buttonId, reverse = false) {
-    if (state.results.length > state.idx || state.idx >= state.items.length) return;
-    const card = document.getElementById(cardId);
-    if (!card || card.getClientRects().length === 0) return;
-
-    const input = card.querySelector('input');
-    const item = state.items[state.idx];
-    const empty = !input.value.trim();
-    const correct = !empty && (reverse
-      ? checkPinyin(input.value, input.dataset.pinyin) || input.value.trim() === item.char
-      : checkAnswer(input.value, input.dataset.correct));
-    const result = {
-      char: item.char,
-      pinyin: reverse ? item.pinyin : item.pinyin || '—',
-      translation: item.translation,
-      userAnswer: empty ? '(пусто)' : input.value,
-      correct
-    };
-    state.results.push(result);
-    if (empty) {
-      moveQuizNext(state, render, buttonId);
-      return;
-    }
-
-    const feedbackClass = correct ? 'correct' : 'wrong';
-    card.classList.add(feedbackClass);
-    const answer = makeElement('div', 'word-answer');
-    answer.append(
-      makeElement('div', 'test-pinyin', item.pinyin || '—'),
-      makeElement('div', 'test-option ' + feedbackClass, reverse ? item.char : item.translation)
-    );
-    card.querySelector('.card-body').appendChild(answer);
-    input.focus({ preventScroll: true });
-    scheduleQuizNext(state, render, buttonId);
-  }
-
-  // Настройки показываем до запуска раунда; отменяем отложенный переход карточки.
-  function showQuizStart(suffix = '') {
-    resetQuizTransition(suffix === '2' ? quiz2State : quiz1State, 'next-btn' + suffix);
-    document.getElementById('quiz-start' + suffix).hidden = false;
-    document.getElementById('quiz-round' + suffix).hidden = true;
-  }
-
-  function startQuizRound(suffix = '') {
-    document.getElementById('quiz-start' + suffix).hidden = true;
-    document.getElementById('quiz-round' + suffix).hidden = false;
-    if (suffix === '2') renderQuiz2();
-    else renderQuiz();
-  }
-
-  document.getElementById('quiz-start-btn')
-    .addEventListener('click', () => startQuizRound());
-  document.getElementById('quiz-start-btn2')
-    .addEventListener('click', () => startQuizRound('2'));
-
-  // === TAB 1: 字 - АБВ ===
-
-  const quiz1State = { items: [], idx: 0, results: [], timer: null };
-
-  function renderQuiz(focusInput = false) {
-    resetQuizTransition(quiz1State, 'next-btn');
-    document.getElementById('next-btn').style.display = '';
-    const selectedPool = document.getElementById('quiz-pool').value;
-    const pool = selectedPool === 'all'
-      ? dictionary
-      : dictionary.slice(-Number(selectedPool));
-    quiz1State.items = shuffle(pool).slice(0, Math.min(10, pool.length));
-    quiz1State.idx = 0;
-    quiz1State.results = [];
-    document.getElementById('result-banner').textContent = '';
-    document.getElementById('result-banner').className = '';
-    const tab1 = document.getElementById('tab1');
-    const rl1 = tab1.querySelector('.results-list');
-    if (rl1) rl1.remove();
-    renderQuizCard(focusInput === true);
-  }
-
-  function renderQuizCard(focusInput = false) {
-    const quiz = document.getElementById('quiz');
-    if (updateQuizCardInPlace(quiz, quiz1State, focusInput, false)) return;
-    quiz.innerHTML = '';
-    if (quiz1State.idx >= quiz1State.items.length) {
-      document.getElementById('next-btn').disabled = true;
-      document.getElementById('next-btn').style.display = 'none';
-      showQuizResults(quiz1State.results, document.getElementById('result-banner'));
-      return;
-    }
-    const item = quiz1State.items[quiz1State.idx];
-    const progress = document.createElement('div');
-    progress.className = 'quiz-progress-text';
-    progress.textContent = 'Слово ' + (quiz1State.idx + 1) + ' из ' + quiz1State.items.length;
-    quiz.appendChild(progress);
-
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.id = 'quiz-card-current';
+    const card = makeElement('div', 'card');
+    card.id = quiz.id + '-card-current';
     const top = makeElement('div', 'card-top');
-    const char = makeElement('div', 'char', item.char);
-    top.append(char, makeSpeakButton(item.char, 'speak-btn'));
+    const prompt = makeElement('div', 'char');
+    if (reverse) prompt.style.fontSize = '16px';
+    top.append(prompt, speaker);
 
     const body = makeElement('div', 'card-body');
     const input = document.createElement('input');
     input.type = 'text';
-    input.placeholder = 'Перевод на русский…';
-    input.id = 'quiz-input';
-    input.dataset.correct = item.translation;
-    input.dataset.pinyin = item.pinyin || '';
+    input.id = quiz.id + '-input';
+    input.placeholder = reverse ? 'Введите пиньинь или иероглиф…' : 'Перевод на русский…';
+    const actions = makeElement('div', 'hanzi-actions');
+    const check = makeElement('button', 'test-btn', 'Проверить');
+    check.type = 'button';
+    actions.appendChild(check);
     const hintLink = makeElement('span', 'hint-link', 'показать ответ');
-    hintLink.addEventListener('click', () => toggleHint(hintLink));
-    const hint = makeElement('div', 'hint', 'Пиньинь: ' + (item.pinyin || '—') + ' | Перевод: ' + item.translation);
-    body.append(input, hintLink, hint);
+    const hint = makeElement('div', 'hint');
+    const feedback = makeElement('div', 'word-answer');
+    feedback.setAttribute('aria-live', 'polite');
+    body.append(input, actions, hintLink, hint, feedback);
     card.append(top, body);
-    quiz.appendChild(card);
-    const inp = card.querySelector('input');
-    // Вход в раздел — без курсора; следующая видимая карточка — с курсором.
-    if (focusInput && inp.getClientRects().length > 0) {
-      inp.focus({ preventScroll: true });
+    quiz.append(progress, navigation, card);
+
+    let cards = [];
+    let index = 0;
+    let timer = null;
+    let pending = false;
+    let composing = false;
+    let lastCompositionEnd = -Infinity;
+
+    function pause() {
+      clearTimeout(timer);
+      timer = null;
     }
-    inp.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
-        e.preventDefault();
-        if (e.repeat) return;
-        handleQuiz1Next();
+
+    function resume() {
+      if (!pending || timer !== null || document.hidden || !quiz.getClientRects().length) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (!document.hidden && quiz.getClientRects().length) advance();
+      }, ANSWER_FEEDBACK_DELAY_MS);
+    }
+
+    function renderHint() {
+      const open = cards[index].hintOpen;
+      hint.classList.toggle('show', open);
+      hintLink.textContent = open ? 'скрыть ответ' : 'показать ответ';
+    }
+
+    function renderAnswer() {
+      const { item, attempt, draft } = cards[index];
+      const feedbackClass = attempt && (attempt.correct ? 'correct' : 'wrong');
+      card.classList.toggle('correct', feedbackClass === 'correct');
+      card.classList.toggle('wrong', feedbackClass === 'wrong');
+      input.value = attempt ? attempt.userAnswer : draft;
+      input.readOnly = !!attempt;
+      if (attempt) input.setAttribute('aria-invalid', String(!attempt.correct));
+      else input.removeAttribute('aria-invalid');
+      feedback.replaceChildren();
+      if (attempt) {
+        feedback.append(
+          makeElement('div', 'test-pinyin', item.pinyin || '—'),
+          makeElement('div', 'test-option ' + feedbackClass, reverse ? item.char : item.translation)
+        );
       }
-    });
-  }
-
-  function handleQuiz1Next() {
-    submitAnswer(quiz1State, 'quiz-card-current', renderQuizCard, 'next-btn');
-  }
-
-  function toggleHint(link) {
-    const hint = link.nextElementSibling;
-    hint.classList.toggle('show');
-    link.textContent = hint.classList.contains('show') ? 'скрыть ответ' : 'показать ответ';
-  }
-
-  document.getElementById('next-btn').addEventListener('click', handleQuiz1Next);
-  document.getElementById('new-btn').addEventListener('click', () => showQuizStart());
-
-
-  // === TAB 2: АБВ - 字 ===
-
-  const quiz2State = { items: [], idx: 0, results: [], timer: null };
-
-  function renderQuiz2(focusInput = false) {
-    resetQuizTransition(quiz2State, 'next-btn2');
-    document.getElementById('next-btn2').style.display = '';
-    const selectedPool = document.getElementById('quiz-pool2').value;
-    const pool = selectedPool === 'all'
-      ? dictionary
-      : dictionary.slice(-Number(selectedPool));
-    quiz2State.items = shuffle(pool).slice(0, Math.min(10, pool.length));
-    quiz2State.idx = 0;
-    quiz2State.results = [];
-    document.getElementById('result-banner2').textContent = '';
-    document.getElementById('result-banner2').className = '';
-    const tab2 = document.getElementById('tab2');
-    const rl2 = tab2.querySelector('.results-list');
-    if (rl2) rl2.remove();
-    renderQuiz2Card(focusInput === true);
-  }
-
-  function renderQuiz2Card(focusInput = false) {
-    const quiz = document.getElementById('quiz2');
-    if (updateQuizCardInPlace(quiz, quiz2State, focusInput, true)) return;
-    quiz.innerHTML = '';
-    if (quiz2State.idx >= quiz2State.items.length) {
-      document.getElementById('next-btn2').disabled = true;
-      document.getElementById('next-btn2').style.display = 'none';
-      showQuizResults(quiz2State.results, document.getElementById('result-banner2'));
-      return;
+      previous.disabled = index === 0;
+      next.disabled = !attempt;
+      check.disabled = !!attempt;
     }
-    const item = quiz2State.items[quiz2State.idx];
-    const progress = document.createElement('div');
-    progress.className = 'quiz-progress-text';
-    progress.textContent = 'Слово ' + (quiz2State.idx + 1) + ' из ' + quiz2State.items.length;
-    quiz.appendChild(progress);
 
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.id = 'quiz2-card-current';
-    const top = makeElement('div', 'card-top');
-    const char = makeElement('div', 'char', item.translation);
-    char.style.fontSize = '16px';
-    top.append(char, makeSpeakButton(item.char, 'speak-btn'));
-
-    const body = makeElement('div', 'card-body');
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.placeholder = 'Введите пиньинь или иероглиф…';
-    input.id = 'quiz2-input';
-    input.dataset.pinyin = item.pinyin;
-    input.dataset.char = item.char;
-    const hintLink = makeElement('span', 'hint-link', 'показать ответ');
-    hintLink.addEventListener('click', () => toggleHint(hintLink));
-    const hint = makeElement('div', 'hint', 'Пиньинь: ' + item.pinyin + ' | Иероглиф: ' + item.char);
-    body.append(input, hintLink, hint);
-    card.append(top, body);
-    quiz.appendChild(card);
-    const inp = card.querySelector('input');
-    // Вход в раздел — без курсора; следующая видимая карточка — с курсором.
-    if (focusInput && inp.getClientRects().length > 0) {
-      inp.focus({ preventScroll: true });
+    function renderCard(focusInput) {
+      const { item } = cards[index];
+      progress.textContent = 'Слово ' + (index + 1) + ' из ' + cards.length;
+      prompt.textContent = reverse ? item.translation : item.char;
+      hint.textContent = reverse
+        ? 'Пиньинь: ' + item.pinyin + ' | Иероглиф: ' + item.char
+        : 'Пиньинь: ' + (item.pinyin || '—') + ' | Перевод: ' + item.translation;
+      renderHint();
+      renderAnswer();
+      if (focusInput && quiz.getClientRects().length) input.focus({ preventScroll: true });
     }
-    inp.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
-        e.preventDefault();
-        if (e.repeat) return;
-        handleQuiz2Next();
-      }
+
+    function submit() {
+      const current = cards[index];
+      if (!current || current.attempt || composing || !quiz.getClientRects().length) return;
+      const { item } = current;
+      const userAnswer = input.value;
+      const correct = !!userAnswer.trim() && (reverse
+        ? checkPinyin(userAnswer, String(item.pinyin)) || userAnswer.trim() === item.char
+        : checkAnswer(userAnswer, item.translation));
+      current.attempt = { ...item, pinyin: reverse ? item.pinyin : item.pinyin || '—', userAnswer, correct };
+      const checkWasFocused = document.activeElement === check;
+      renderAnswer();
+      if (checkWasFocused) next.focus({ preventScroll: true });
+      pending = true;
+      resume();
+    }
+
+    function finish() {
+      quiz.hidden = true;
+      showQuizResults(cards.map(({ attempt }) => attempt), banner);
+      restart.className = 'test-restart-btn';
+      restart.focus({ preventScroll: true });
+    }
+
+    function advance() {
+      if (!cards[index]?.attempt) return;
+      pause();
+      pending = false;
+      index++;
+      if (index === cards.length) finish();
+      else renderCard(true);
+    }
+
+    function goBack() {
+      if (index <= 0 || !cards[index]) return;
+      pause();
+      pending = false;
+      const current = cards[index];
+      if (!current.attempt) current.draft = input.value;
+      index--;
+      renderCard(false);
+    }
+
+    function showStart() {
+      pause();
+      pending = false;
+      cards = [];
+      index = 0;
+      composing = false;
+      lastCompositionEnd = -Infinity;
+      input.value = '';
+      input.readOnly = false;
+      input.removeAttribute('aria-invalid');
+      feedback.replaceChildren();
+      card.classList.remove('correct', 'wrong');
+      hint.classList.remove('show');
+      previous.disabled = true;
+      next.disabled = true;
+      check.disabled = true;
+      banner.textContent = '';
+      banner.className = '';
+      banner.parentElement.querySelector('.results-list')?.remove();
+      element('quiz-round').hidden = true;
+      element('quiz-start').hidden = false;
+    }
+
+    function start() {
+      const selectedPool = element('quiz-pool').value;
+      const pool = selectedPool === 'all' ? dictionary : dictionary.slice(-Number(selectedPool));
+      cards = shuffle(pool).slice(0, 10).map(item => ({ item, draft: '', hintOpen: false, attempt: null }));
+      element('quiz-start').hidden = true;
+      element('quiz-round').hidden = false;
+      restart.className = 'test-restart-during';
+      quiz.hidden = false;
+      if (cards.length) renderCard(false);
+      else finish();
+    }
+
+    speaker.addEventListener('click', () => speakChinese(cards[index].item.char));
+    previous.addEventListener('click', goBack);
+    next.addEventListener('click', advance);
+    check.addEventListener('click', submit);
+    hintLink.addEventListener('click', () => {
+      const current = cards[index];
+      current.hintOpen = !current.hintOpen;
+      renderHint();
     });
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => {
+      composing = false;
+      lastCompositionEnd = performance.now();
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || composing || event.isComposing || event.keyCode === 229) return;
+      // Enter, завершивший композицию IME, не проверяет и не перелистывает карточку.
+      if (performance.now() - lastCompositionEnd <= 50) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (cards[index]?.attempt) advance();
+      else submit();
+    });
+    for (const control of [speaker, previous, next, check, hintLink]) {
+      control.addEventListener('pointerdown', event => {
+        if (event.isPrimary && event.button === 0 && document.activeElement === input) event.preventDefault();
+      });
+    }
+    element('quiz-start-btn').addEventListener('click', start);
+    restart.addEventListener('click', showStart);
+    return { showStart, pause, resume };
   }
 
-  function handleQuiz2Next() {
-    submitAnswer(quiz2State, 'quiz2-card-current', renderQuiz2Card, 'next-btn2', true);
+  const forward = initializeMode();
+  const reverse = initializeMode(true);
+  function pause() {
+    forward.pause();
+    reverse.pause();
   }
-
-  document.getElementById('next-btn2').addEventListener('click', handleQuiz2Next);
-  document.getElementById('new-btn2').addEventListener('click', () => showQuizStart('2'));
-
-
-  // === SHARED: Results list ===
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pause();
+    else {
+      forward.resume();
+      reverse.resume();
+    }
+  });
 
   function showQuizResults(results, banner) {
     const container = banner.parentElement;
@@ -345,7 +261,14 @@ function initializeWordPractice(dictionary) {
     container.appendChild(list);
   }
 
-  return { showStart: showQuizStart, pause: pauseQuizTransitions, resume: resumeQuizTransition };
+  return {
+    showStart: suffix => (suffix === '2' ? reverse : forward).showStart(),
+    pause,
+    resume: panelId => {
+      if (panelId === 'tab1') forward.resume();
+      if (panelId === 'tab2') reverse.resume();
+    }
+  };
 }
 
 export { initializeWordPractice };
