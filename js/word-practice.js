@@ -13,22 +13,22 @@ function initializeWordPractice(dictionary) {
     const progress = makeElement('div', 'quiz-progress-text');
     const navigation = makeElement('div', 'test-navigation');
     navigation.setAttribute('role', 'group');
-    navigation.setAttribute('aria-label', 'Озвучка и просмотр карточек');
-    const speaker = makeElement('button', 'test-sound-toggle', '🔊');
+    navigation.setAttribute('aria-label', 'Просмотр карточек');
+    const speaker = makeElement('button', 'speak-btn', '🔊');
     speaker.type = 'button';
     speaker.setAttribute('aria-label', 'Прослушать слово');
     const previous = makeElement('button', 'test-prev-btn', '← Предыдущая');
     previous.type = 'button';
     const next = makeElement('button', 'test-prev-btn', 'Следующая →');
     next.type = 'button';
-    navigation.append(speaker, previous, next);
+    navigation.append(previous, next);
 
     const card = makeElement('div', 'card');
     card.id = quiz.id + '-card-current';
     const top = makeElement('div', 'card-top');
     const prompt = makeElement('div', 'char');
     if (reverse) prompt.style.fontSize = '16px';
-    top.appendChild(prompt);
+    top.append(prompt, speaker);
 
     const body = makeElement('div', 'card-body');
     const input = document.createElement('input');

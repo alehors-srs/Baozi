@@ -523,6 +523,10 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
 .sentences-reset { display: block; margin: 24px auto; }
 .sentences-reset[hidden] { display: none; }
 .sentences-wrap button:disabled { opacity: .6; cursor: wait; }
+#tab-words .test-prev-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
 #sentences-score { text-align: center; margin-block: 20px; }
 @media (max-width: 480px) {
   .sentences-card, .sentences-review { padding: 18px; }
