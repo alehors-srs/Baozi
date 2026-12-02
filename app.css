@@ -37,10 +37,18 @@
   .card-body input { width: 100%; padding: 10px 14px; font-size: 16px; border: 1px solid #d0d5db; border-radius: 8px; outline: none; transition: border-color 0.2s; }
   .card-body input:focus { border-color: #3498db; }
   .word-answer { margin-top: 8px; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
-  .word-answer .test-pinyin { margin: 0 0 4px; font-weight: 400; font-size: 18px; }
+  #tab-words .word-answer .test-pinyin {
+    margin: 0 0 4px;
+    font-weight: 400;
+    font-size: 18px;
+}
   .card.correct .word-answer .test-pinyin { color: #27ae60; }
   .card.wrong .word-answer .test-pinyin { color: #e74c3c; }
-  .word-answer .test-option { padding: 6px 12px; font-weight: 400; font-size: 14px; }
+ #tab-words .word-answer .test-option {
+    padding: 6px 12px;
+    font-weight: 400;
+    font-size: 14px;
+}
   .hint { font-size: 16px; color: #95a5a6; margin-top: 6px; display: none; }
   .hint.show { display: block; }
   .hint-link { font-size: 12px; color: #3498db; cursor: pointer; margin-top: 4px; display: inline-block; }
@@ -218,8 +226,8 @@
     background: #f8fbff;
   }
 }
-  .test-option.correct { border-color: #27ae60; background: #eafaf1; color: #27ae60; font-weight: 400; }
-  .test-option.wrong { border-color: #e74c3c; background: #fdedec; color: #e74c3c; font-weight: 400; }
+  .test-option.correct { border-color: #27ae60; background: #eafaf1; color: #27ae60; font-weight: 600 }
+  .test-option.wrong { border-color: #e74c3c; background: #fdedec; color: #e74c3c; font-weight: 600; }
   .test-option.disabled { pointer-events: none; opacity: 0.6; }
   .test-result { text-align: center; padding: 50px 20px; }
   .test-result-score { font-size: 48px; font-weight: bold; margin-bottom: 12px; }
