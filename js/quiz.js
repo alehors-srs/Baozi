@@ -1,4 +1,4 @@
-import { makeElement, shuffle } from './utils.js';
+import { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } from './utils.js';
 import { speakChinese, speakChineseWithCallback, stopSpeech } from './speech.js';
 
 function initializeQuiz(dictionary) {
@@ -230,7 +230,7 @@ function initializeQuiz(dictionary) {
       fallbackTimer = setTestTimer(doAdvance, 8000, version);
       speakChineseWithCallback(q.char, doAdvance);
     } else {
-      setTestTimer(advance, 1000, version);
+      setTestTimer(advance, ANSWER_FEEDBACK_DELAY_MS, version);
     }
   }
 

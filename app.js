@@ -25,8 +25,7 @@ function initializeApp() {
   const store = createDictionaryStore({ config, dictionary, requestSheets, onChange: refreshDictionaryViews });
   window.TrainerDictionary = Object.freeze({ snapshot: store.snapshot });
 
-  const wordPractice = initializeWordPractice(store.words);
-  initializeNavigation(wordPractice.showStart);
+  initializeNavigation(initializeWordPractice(store.words));
   const dictionaryUI = initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions });
   const dictionaryPhoto = initializeDictionaryPhoto({ store, requestSheets, requireConfiguration, fetchPhotoWords });
 

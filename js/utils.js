@@ -1,3 +1,5 @@
+const ANSWER_FEEDBACK_DELAY_MS = 1000;
+
 function cleanWordField(value) {
   return String(value ?? '')
     .normalize('NFC')
@@ -100,4 +102,4 @@ function uniqueDictionaryWords(words) {
   });
 }
 
-export { cleanWordField, normalizeWordField, normalizeWordPinyin, isExactWordMatch, shuffle, normalize, checkAnswer, normalizePinyin, checkPinyin, makeElement, validDictionaryWord, uniqueDictionaryWords };
+export { ANSWER_FEEDBACK_DELAY_MS, cleanWordField, normalizeWordField, normalizeWordPinyin, isExactWordMatch, shuffle, normalize, checkAnswer, normalizePinyin, checkPinyin, makeElement, validDictionaryWord, uniqueDictionaryWords };

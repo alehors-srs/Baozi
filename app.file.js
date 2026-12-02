@@ -18,7 +18,7 @@ function readConfig() {
   })();
 
   modules["js/navigation.js"] = (() => {
-function initializeNavigation(showQuizStart) {
+function initializeNavigation(wordPractice) {
   // Подгоняем названия по ширине после загрузки шрифта и изменения экрана.
   const sectionMenu = document.querySelector('.tabs');
   let sectionLabelFrame = null;
@@ -64,8 +64,10 @@ function initializeNavigation(showQuizStart) {
   const sectionNavigation = document.getElementById('section-navigation');
   const backToSectionsButton = document.getElementById('back-to-sections');
   let lastSectionButton = null;
+  let activeWordPanel;
 
   backToSectionsButton.addEventListener('click', () => {
+    wordPractice.pause();
     document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
       section.classList.remove('active');
     });
@@ -83,6 +85,7 @@ function initializeNavigation(showQuizStart) {
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
       const sectionId = tab.dataset.tab;
+      if (sectionId !== 'tab-words') wordPractice.pause();
 
       document.querySelectorAll('.tab').forEach(button => {
         const selected = button === tab;
@@ -94,6 +97,7 @@ function initializeNavigation(showQuizStart) {
         section.classList.toggle('active', section.id === sectionId);
       });
 
+      if (sectionId === 'tab-words') wordPractice.resume(activeWordPanel);
       lastSectionButton = tab;
       sectionMenu.hidden = true;
       sectionNavigation.hidden = false;
@@ -108,6 +112,8 @@ function initializeNavigation(showQuizStart) {
   wordPanelButtons.forEach(button => {
     button.addEventListener('click', () => {
       const panelId = button.dataset.wordPanel;
+      if (panelId !== activeWordPanel) wordPractice.pause();
+      activeWordPanel = panelId;
       wordPanelButtons.forEach(item => {
         const selected = item === button;
         const panel = document.getElementById(item.dataset.wordPanel);
@@ -116,9 +122,10 @@ function initializeNavigation(showQuizStart) {
         panel.classList.toggle('active', selected);
       });
       if (!initializedSections.has(panelId)) {
-        showQuizStart(panelId === 'tab2' ? '2' : '');
+        wordPractice.showStart(panelId === 'tab2' ? '2' : '');
         initializedSections.add(panelId);
       }
+      wordPractice.resume(panelId);
     });
   });
 
@@ -147,6 +154,8 @@ function initializeNavigation(showQuizStart) {
   })();
 
   modules["js/utils.js"] = (() => {
+const ANSWER_FEEDBACK_DELAY_MS = 1000;
+
 function cleanWordField(value) {
   return String(value ?? '')
     .normalize('NFC')
@@ -249,7 +258,7 @@ function uniqueDictionaryWords(words) {
   });
 }
 
-    return { cleanWordField, normalizeWordField, normalizeWordPinyin, isExactWordMatch, shuffle, normalize, checkAnswer, normalizePinyin, checkPinyin, makeElement, validDictionaryWord, uniqueDictionaryWords };
+    return { ANSWER_FEEDBACK_DELAY_MS, cleanWordField, normalizeWordField, normalizeWordPinyin, isExactWordMatch, shuffle, normalize, checkAnswer, normalizePinyin, checkPinyin, makeElement, validDictionaryWord, uniqueDictionaryWords };
   })();
 
   modules["js/speech.js"] = (() => {
@@ -302,7 +311,7 @@ function stopSpeech() {
   })();
 
   modules["js/word-practice.js"] = (() => {
-    const { checkAnswer, checkPinyin, makeElement, shuffle } = modules["js/utils.js"];
+    const { ANSWER_FEEDBACK_DELAY_MS, checkAnswer, checkPinyin, makeElement, shuffle } = modules["js/utils.js"];
     const { makeSpeakButton } = modules["js/speech.js"];
 
 function initializeWordPractice(dictionary) {
@@ -324,11 +333,13 @@ function initializeWordPractice(dictionary) {
     event.preventDefault();
   }, { passive: false });
 
-  function resetQuizTransition(state, buttonId) {
+  function cancelQuizTransition(state) {
     clearTimeout(state.timer);
     state.timer = null;
-    state.transitioning = false;
-    state.round = (state.round || 0) + 1;
+  }
+
+  function resetQuizTransition(state, buttonId) {
+    cancelQuizTransition(state);
     document.getElementById(buttonId).disabled = false;
   }
 
@@ -340,6 +351,7 @@ function initializeWordPractice(dictionary) {
     quiz.querySelector('.quiz-progress-text').textContent =
       'Слово ' + (state.idx + 1) + ' из ' + state.items.length;
     card.classList.remove('correct', 'wrong');
+    card.querySelector('.word-answer')?.remove();
     card.querySelector('.char').textContent = reverse ? item.translation : item.char;
     const speaker = card.querySelector('.speak-btn');
     speaker.replaceWith(makeSpeakButton(item.char, 'speak-btn'));
@@ -358,31 +370,70 @@ function initializeWordPractice(dictionary) {
       ? 'Пиньинь: ' + item.pinyin + ' | Иероглиф: ' + item.char
       : 'Пиньинь: ' + (item.pinyin || '—') + ' | Перевод: ' + item.translation;
     card.querySelector('.hint-link').textContent = 'показать ответ';
-    state.answered = false;
     if (focusInput && quiz.getClientRects().length > 0) {
       input.focus({ preventScroll: true });
     }
     return true;
   }
 
-  function moveQuizNext(state, render, buttonId, delay = 0) {
-    if (state.transitioning || state.idx >= state.items.length) return;
-    const section = document.getElementById(buttonId).closest('.tab-content');
-    if (section.getClientRects().length > 0) {
-      const input = section.querySelector('.card input');
-      if (input) input.focus({ preventScroll: true });
-    }
-    const round = state.round;
-    state.transitioning = true;
+  function moveQuizNext(state, render, buttonId) {
+    state.idx++;
+    document.getElementById(buttonId).disabled = state.idx >= state.items.length;
+    render(true);
+  }
+
+  function scheduleQuizNext(state, render, buttonId) {
+    if (state.timer !== null || state.results.length <= state.idx) return;
     document.getElementById(buttonId).disabled = true;
     state.timer = setTimeout(() => {
-      if (round !== state.round) return;
       state.timer = null;
-      state.idx++;
-      state.transitioning = false;
-      document.getElementById(buttonId).disabled = state.idx >= state.items.length;
-      render(true);
-    }, delay);
+      moveQuizNext(state, render, buttonId);
+    }, ANSWER_FEEDBACK_DELAY_MS);
+  }
+
+  function resumeQuizTransition(panelId) {
+    if (panelId === 'tab1') scheduleQuizNext(quiz1State, renderQuizCard, 'next-btn');
+    if (panelId === 'tab2') scheduleQuizNext(quiz2State, renderQuiz2Card, 'next-btn2');
+  }
+
+  function pauseQuizTransitions() {
+    cancelQuizTransition(quiz1State);
+    cancelQuizTransition(quiz2State);
+  }
+
+  function submitAnswer(state, cardId, render, buttonId, reverse = false) {
+    if (state.results.length > state.idx || state.idx >= state.items.length) return;
+    const card = document.getElementById(cardId);
+    if (!card || card.getClientRects().length === 0) return;
+
+    const input = card.querySelector('input');
+    const item = state.items[state.idx];
+    const empty = !input.value.trim();
+    const correct = !empty && (reverse
+      ? checkPinyin(input.value, input.dataset.pinyin) || input.value.trim() === item.char
+      : checkAnswer(input.value, input.dataset.correct));
+    const result = {
+      char: item.char,
+      pinyin: reverse ? item.pinyin : item.pinyin || '—',
+      translation: item.translation,
+      userAnswer: empty ? '(пусто)' : input.value,
+      correct
+    };
+    state.results.push(result);
+    if (empty) {
+      moveQuizNext(state, render, buttonId);
+      return;
+    }
+
+    card.classList.add(correct ? 'correct' : 'wrong');
+    const answer = makeElement('div', 'word-answer');
+    answer.append(
+      makeElement('div', 'test-pinyin', item.pinyin || '—'),
+      makeElement('div', 'test-option correct', item.translation)
+    );
+    card.querySelector('.card-body').appendChild(answer);
+    input.focus({ preventScroll: true });
+    scheduleQuizNext(state, render, buttonId);
   }
 
   // Настройки показываем до запуска раунда; отменяем отложенный переход карточки.
@@ -406,7 +457,7 @@ function initializeWordPractice(dictionary) {
 
   // === TAB 1: 字 - АБВ ===
 
-  let quiz1State = { items: [], idx: 0, results: [], answered: false, transitioning: false, timer: null, round: 0 };
+  const quiz1State = { items: [], idx: 0, results: [], timer: null };
 
   function renderQuiz(focusInput = false) {
     resetQuizTransition(quiz1State, 'next-btn');
@@ -418,7 +469,6 @@ function initializeWordPractice(dictionary) {
     quiz1State.items = shuffle(pool).slice(0, Math.min(10, pool.length));
     quiz1State.idx = 0;
     quiz1State.results = [];
-    quiz1State.answered = false;
     document.getElementById('result-banner').textContent = '';
     document.getElementById('result-banner').className = '';
     const tab1 = document.getElementById('tab1');
@@ -463,47 +513,22 @@ function initializeWordPractice(dictionary) {
     body.append(input, hintLink, hint);
     card.append(top, body);
     quiz.appendChild(card);
-    quiz1State.answered = false;
     const inp = card.querySelector('input');
     // Вход в раздел — без курсора; следующая видимая карточка — с курсором.
     if (focusInput && inp.getClientRects().length > 0) {
       inp.focus({ preventScroll: true });
     }
     inp.addEventListener('keydown', e => {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
+        if (e.repeat) return;
         handleQuiz1Next();
       }
     });
   }
 
   function handleQuiz1Next() {
-    if (quiz1State.transitioning || quiz1State.idx >= quiz1State.items.length) return;
-    const card = document.getElementById('quiz-card-current');
-    if (!card) return;
-
-    if (quiz1State.answered) {
-      moveQuizNext(quiz1State, renderQuizCard, 'next-btn');
-      return;
-    }
-
-    const inp = card.querySelector('input');
-    const item = quiz1State.items[quiz1State.idx];
-    const empty = !inp.value.trim();
-    const ok = !empty && (checkAnswer(inp.value, inp.dataset.correct));
-    quiz1State.results.push({
-      char: item.char,
-      pinyin: item.pinyin || '—',
-      translation: item.translation,
-      userAnswer: empty ? '(пусто)' : inp.value,
-      correct: ok
-    });
-    card.classList.remove('correct', 'wrong');
-    card.classList.add(ok ? 'correct' : 'wrong');
-    quiz1State.answered = true;
-    if (ok || empty) {
-      moveQuizNext(quiz1State, renderQuizCard, 'next-btn', 500);
-    }
+    submitAnswer(quiz1State, 'quiz-card-current', renderQuizCard, 'next-btn');
   }
 
   function toggleHint(link) {
@@ -518,7 +543,7 @@ function initializeWordPractice(dictionary) {
 
   // === TAB 2: АБВ - 字 ===
 
-  let quiz2State = { items: [], idx: 0, results: [], answered: false, transitioning: false, timer: null, round: 0 };
+  const quiz2State = { items: [], idx: 0, results: [], timer: null };
 
   function renderQuiz2(focusInput = false) {
     resetQuizTransition(quiz2State, 'next-btn2');
@@ -530,7 +555,6 @@ function initializeWordPractice(dictionary) {
     quiz2State.items = shuffle(pool).slice(0, Math.min(10, pool.length));
     quiz2State.idx = 0;
     quiz2State.results = [];
-    quiz2State.answered = false;
     document.getElementById('result-banner2').textContent = '';
     document.getElementById('result-banner2').className = '';
     const tab2 = document.getElementById('tab2');
@@ -571,58 +595,27 @@ function initializeWordPractice(dictionary) {
     input.dataset.pinyin = item.pinyin;
     input.dataset.char = item.char;
     const hintLink = makeElement('span', 'hint-link', 'показать ответ');
-    hintLink.addEventListener('click', () => toggleHint2(hintLink));
+    hintLink.addEventListener('click', () => toggleHint(hintLink));
     const hint = makeElement('div', 'hint', 'Пиньинь: ' + item.pinyin + ' | Иероглиф: ' + item.char);
     body.append(input, hintLink, hint);
     card.append(top, body);
     quiz.appendChild(card);
-    quiz2State.answered = false;
     const inp = card.querySelector('input');
     // Вход в раздел — без курсора; следующая видимая карточка — с курсором.
     if (focusInput && inp.getClientRects().length > 0) {
       inp.focus({ preventScroll: true });
     }
     inp.addEventListener('keydown', e => {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
+        if (e.repeat) return;
         handleQuiz2Next();
       }
     });
   }
 
   function handleQuiz2Next() {
-    if (quiz2State.transitioning || quiz2State.idx >= quiz2State.items.length) return;
-    const card = document.getElementById('quiz2-card-current');
-    if (!card) return;
-
-    if (quiz2State.answered) {
-      moveQuizNext(quiz2State, renderQuiz2Card, 'next-btn2');
-      return;
-    }
-
-    const inp = card.querySelector('input');
-    const item = quiz2State.items[quiz2State.idx];
-    const empty = !inp.value.trim();
-    const ok = !empty && (checkPinyin(inp.value, inp.dataset.pinyin) || inp.value.trim() === item.char);
-    quiz2State.results.push({
-      char: item.char,
-      pinyin: item.pinyin,
-      translation: item.translation,
-      userAnswer: empty ? '(пусто)' : inp.value,
-      correct: ok
-    });
-    card.classList.remove('correct', 'wrong');
-    card.classList.add(ok ? 'correct' : 'wrong');
-    quiz2State.answered = true;
-    if (ok || empty) {
-      moveQuizNext(quiz2State, renderQuiz2Card, 'next-btn2', 500);
-    }
-  }
-
-  function toggleHint2(link) {
-    const hint = link.nextElementSibling;
-    hint.classList.toggle('show');
-    link.textContent = hint.classList.contains('show') ? 'скрыть ответ' : 'показать ответ';
+    submitAnswer(quiz2State, 'quiz2-card-current', renderQuiz2Card, 'next-btn2', true);
   }
 
   document.getElementById('next-btn2').addEventListener('click', handleQuiz2Next);
@@ -662,14 +655,14 @@ function initializeWordPractice(dictionary) {
     container.appendChild(list);
   }
 
-  return { showStart: showQuizStart };
+  return { showStart: showQuizStart, pause: pauseQuizTransitions, resume: resumeQuizTransition };
 }
 
     return { initializeWordPractice };
   })();
 
   modules["js/quiz.js"] = (() => {
-    const { makeElement, shuffle } = modules["js/utils.js"];
+    const { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } = modules["js/utils.js"];
     const { speakChinese, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
 
 function initializeQuiz(dictionary) {
@@ -901,7 +894,7 @@ function initializeQuiz(dictionary) {
       fallbackTimer = setTestTimer(doAdvance, 8000, version);
       speakChineseWithCallback(q.char, doAdvance);
     } else {
-      setTestTimer(advance, 1000, version);
+      setTestTimer(advance, ANSWER_FEEDBACK_DELAY_MS, version);
     }
   }
 
@@ -3047,8 +3040,7 @@ function initializeApp() {
   const store = createDictionaryStore({ config, dictionary, requestSheets, onChange: refreshDictionaryViews });
   window.TrainerDictionary = Object.freeze({ snapshot: store.snapshot });
 
-  const wordPractice = initializeWordPractice(store.words);
-  initializeNavigation(wordPractice.showStart);
+  initializeNavigation(initializeWordPractice(store.words));
   const dictionaryUI = initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions });
   const dictionaryPhoto = initializeDictionaryPhoto({ store, requestSheets, requireConfiguration, fetchPhotoWords });
 
