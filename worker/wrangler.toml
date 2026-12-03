@@ -31,3 +31,11 @@ class_name = "CheckJob"
 [[migrations]]
 tag = "check-jobs-v1"
 new_sqlite_classes = ["CheckJob"]
+
+[[durable_objects.bindings]]
+name = "ANALYSIS_JOBS"
+class_name = "AnalysisJob"
+
+[[migrations]]
+tag = "analysis-jobs-v1"
+new_sqlite_classes = ["AnalysisJob"]

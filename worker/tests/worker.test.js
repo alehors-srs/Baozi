@@ -1,6 +1,6 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { RoundJob, CheckJob, MODEL, prepareDictionary, validCard, sealSession, openSession, generateRound, checkTranslation } from '../src/trainer.js';
+import worker, { RoundJob, CheckJob, AnalysisJob, MODEL, prepareDictionary, validCard, sealSession, openSession, generateRound, checkTranslation } from '../src/trainer.js';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -257,9 +257,13 @@ test('background job starts without calling DeepSeek and survives repeated start
 });
 
 function checkHarness() {
+  return verdictHarness(CheckJob, 'CHECK_JOBS', '/sentences/check/');
+}
+
+function verdictHarness(Job, binding, path, overrides = {}) {
   const instances = new Map();
-  const jobEnv = { ...env };
-  jobEnv.CHECK_JOBS = {
+  const jobEnv = { ...env, ...overrides };
+  jobEnv[binding] = {
     idFromName: name => name,
     get(name) {
       if (!instances.has(name)) {
@@ -278,16 +282,16 @@ function checkHarness() {
         const ctx = { storage, blockConcurrencyWhile(callback) {
           const next = lock.then(callback); lock = next.catch(() => {}); return next;
         } };
-        const item = { job: new CheckJob(ctx, jobEnv), storage, alarm: () => alarm,
+        const item = { job: new Job(ctx, jobEnv), storage, alarm: () => alarm,
           interruptWrite: () => { rejectResult = true; },
-          revive: () => { item.job = new CheckJob(ctx, jobEnv); },
+          revive: () => { item.job = new Job(ctx, jobEnv); },
           fetch: (url, init) => item.job.fetch(new Request(url, init)) };
         instances.set(name, item);
       }
       return instances.get(name);
     }
   };
-  return { instances, env: jobEnv, send: (route, body) => worker.fetch(api('/sentences/check/' + route, body), jobEnv) };
+  return { instances, env: jobEnv, send: (route, body) => worker.fetch(api(path + route, body), jobEnv) };
 }
 async function checkBody(overrides = {}) {
   return { site: 'baozi', token: await sealSession(session(), env.DEEPSEEK_API_KEY),
@@ -363,4 +367,98 @@ test('expired checks are removed without another model call', async () => {
   const stored = await item.storage.get('job'); await item.storage.put('job', { ...stored, expires: Date.now() - 1 });
   const response = await h.send('status', body); assert.equal(response.status, 404); assert.equal((await response.json()).terminal, true);
   await item.job.alarm(); assert.equal(await item.storage.get('job'), undefined); assert.equal(calls.length, 0);
+});
+
+function analysisHarness(overrides) {
+  return verdictHarness(AnalysisJob, 'ANALYSIS_JOBS', '/analysis/', overrides);
+}
+
+function analysisBody() {
+  return { site: 'baozi', checkId: crypto.randomUUID(), text: '我昨天去了图书馆。' };
+}
+
+const analysisVerdict = {
+  verdict: 'correct',
+  translation: 'Вчера я ходил в библиотеку.',
+  grammar: 'Частица 了 указывает на завершённое действие.',
+  naturalness: 'Порядок слов естественный.',
+  corrected: '我昨天去了图书馆。',
+  pinyin: 'Wǒ zuótiān qù le túshūguǎn.',
+  issues: []
+};
+
+test('analysis starts once and returns the same verdict after polling and retrying', async () => {
+  let charged = 0;
+  const h = analysisHarness({ GENERATION_LIMITER: { limit: async ({ key }) => {
+    assert.equal(key, 'analysis:192.0.2.1');
+    charged++;
+    return { success: true };
+  } } });
+  const body = analysisBody();
+  const calls = mockQueue([analysisVerdict]);
+  const started = await Promise.all([h.send('start', body), h.send('start', body)]);
+  assert.ok(started.every(result => result.status === 202));
+  assert.equal(charged, 1);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await (await h.send('status', body)).json(), { status: 'pending' });
+  const item = h.instances.get('baozi:' + body.checkId);
+  await item.job.alarm();
+  item.revive();
+  for (const route of ['status', 'start']) {
+    const result = await h.send(route, body);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { status: 'done', verdict: analysisVerdict });
+  }
+  await item.job.alarm();
+  assert.equal(charged, 1);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(calls[0].messages[1].content), { text: body.text });
+  assert.equal((await item.storage.get('job')).text, undefined);
+});
+
+test('analysis validates requests and binds each job ID to one text and site', async () => {
+  const h = analysisHarness(), body = analysisBody(), calls = mockQueue([]);
+  for (const route of ['start', 'status']) {
+    const preflight = await worker.fetch(new Request('https://test.workers.dev/analysis/' + route, {
+      method: 'OPTIONS', headers: { Origin: 'https://alehors-srs.github.io' }
+    }), h.env);
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), 'https://alehors-srs.github.io');
+    for (const invalid of [{ text: '俄'.repeat(1001) }, { text: 'No Chinese' }, { text: null }, { checkId: 'bad' }]) {
+      assert.equal((await h.send(route, { ...body, ...invalid })).status, 400);
+    }
+  }
+  assert.equal((await h.send('status', body)).status, 404);
+  assert.equal(await h.instances.get('baozi:' + body.checkId).storage.get('job'), undefined);
+  assert.equal((await h.send('start', body)).status, 202);
+  assert.equal((await h.send('start', { ...body, text: '你好。' })).status, 409);
+  assert.equal((await h.send('status', { ...body, text: '你好。' })).status, 409);
+  assert.equal((await h.send('status', { ...body, site: 'chinese-quiz' })).status, 404);
+  assert.equal((await worker.fetch(api('/analysis/start', body), env)).status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test('analysis start limit does not schedule an alarm or call DeepSeek', async () => {
+  const h = analysisHarness({ GENERATION_LIMITER: { limit: async () => ({ success: false }) } });
+  const body = analysisBody(), calls = mockQueue([]);
+  assert.equal((await h.send('start', body)).status, 429);
+  assert.equal(h.instances.get('baozi:' + body.checkId).alarm(), null);
+  assert.equal((await h.send('status', body)).status, 404);
+  assert.equal(calls.length, 0);
+});
+
+test('analysis caches upstream failures and rejects an incomplete model verdict', async () => {
+  const h = analysisHarness();
+  const calls = mockQueue([new Response('', { status: 503 }), { ...analysisVerdict, issues: [{}] }]);
+  for (const code of ['UPSTREAM', 'MODEL_FORMAT']) {
+    const body = analysisBody();
+    assert.equal((await h.send('start', body)).status, 202);
+    await h.instances.get('baozi:' + body.checkId).job.alarm();
+    for (const route of ['status', 'start']) {
+      const { status, code: errorCode } = await (await h.send(route, body)).json();
+      assert.equal(status, 'failed');
+      assert.equal(errorCode, code);
+    }
+  }
+  assert.equal(calls.length, 2);
 });
