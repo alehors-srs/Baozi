@@ -918,7 +918,7 @@ window.dictionary = [
   {
     "char": "不用",
     "pinyin": "búyòng",
-    "translation": "не нужно, нет необходимости, не использовать"
+    "translation": "не нужно, нет необходимости"
   },
   {
     "char": "回",
