@@ -308,12 +308,67 @@ function stopSpeech() {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
-    return { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech };
+// Отмена звука/таймера делает устаревшие callbacks бездействующими.
+function createPlayback({ speak, stop, setTimer, clearTimer, onAdvance, isActive }) {
+  let version = 0, timer = null, pending = false, ownsAudio = false;
+  function stopAudio() {
+    if (!ownsAudio) return;
+    ownsAudio = false;
+    try { stop(); } catch (_) {}
+  }
+  function cancel() {
+    version++;
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+    pending = false;
+    stopAudio();
+  }
+  function schedule(enabled, char) {
+    cancel();
+    const current = version;
+    pending = true;
+    function advanceWhenVisible() {
+      if (current !== version || !pending) return;
+      pending = false;
+      timer = null;
+      if (isActive()) onAdvance();
+    }
+    if (!enabled) { timer = setTimer(advanceWhenVisible, 1005); return; }
+    let finished = false;
+    function done() {
+      if (finished || current !== version) return;
+      finished = true;
+      if (timer !== null) clearTimer(timer);
+      stopAudio();
+      timer = setTimer(advanceWhenVisible, 505);
+    }
+    ownsAudio = true;
+    timer = setTimer(done, 8000);
+    try { speak(char, done); } catch (_) { done(); }
+  }
+  function play(char) {
+    cancel();
+    const current = version;
+    ownsAudio = true;
+    timer = setTimer(() => { if (current === version) cancel(); }, 8000);
+    try {
+      speak(char, () => {
+        if (current !== version) return;
+        if (timer !== null) clearTimer(timer);
+        timer = null;
+        ownsAudio = false;
+      });
+    } catch (_) { cancel(); }
+  }
+  return Object.freeze({ cancel, schedule, play, isPending: () => pending });
+}
+
+    return { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech, createPlayback };
   })();
 
   modules["js/word-practice.js"] = (() => {
-    const { ANSWER_FEEDBACK_DELAY_MS, checkAnswer, checkPinyin, makeElement, shuffle } = modules["js/utils.js"];
-    const { speakChinese } = modules["js/speech.js"];
+    const { checkAnswer, checkPinyin, makeElement, shuffle } = modules["js/utils.js"];
+    const { createPlayback, speakChinese, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
 
 function initializeWordPractice(dictionary) {
   function initializeMode(reverse = false) {
@@ -322,12 +377,15 @@ function initializeWordPractice(dictionary) {
     const quiz = element('quiz');
     const banner = element('result-banner');
     const restart = element('new-btn');
+    const startStatus = element('quiz-start-status');
 
     // Поле ввода остаётся в DOM при переходах, чтобы сохранить фокус и экранную клавиатуру.
     const progress = makeElement('div', 'quiz-progress-text');
     const navigation = makeElement('div', 'test-navigation');
     navigation.setAttribute('role', 'group');
-    navigation.setAttribute('aria-label', 'Просмотр карточек');
+    navigation.setAttribute('aria-label', 'Озвучка и просмотр карточек');
+    const soundToggle = makeElement('button', 'test-sound-toggle');
+    soundToggle.type = 'button';
     const speaker = makeElement('button', 'speak-btn', '🔊');
     speaker.type = 'button';
     speaker.setAttribute('aria-label', 'Прослушать слово');
@@ -335,7 +393,7 @@ function initializeWordPractice(dictionary) {
     previous.type = 'button';
     const next = makeElement('button', 'test-prev-btn', 'Следующая →');
     next.type = 'button';
-    navigation.append(previous, next);
+    navigation.append(soundToggle, previous, next);
 
     const card = makeElement('div', 'card');
     card.id = quiz.id + '-card-current';
@@ -363,22 +421,36 @@ function initializeWordPractice(dictionary) {
 
     let cards = [];
     let index = 0;
-    let timer = null;
+    let soundEnabled = false;
     let pending = false;
     let composing = false;
     let lastCompositionEnd = -Infinity;
 
+    const playback = createPlayback({
+      speak: speakChineseWithCallback,
+      stop: stopSpeech,
+      setTimer: setTimeout,
+      clearTimer: clearTimeout,
+      onAdvance: advance,
+      isActive: () => !document.hidden && quiz.getClientRects().length > 0
+    });
+
+    function updateSoundButton() {
+      soundToggle.textContent = soundEnabled ? '🔊' : '🔇';
+      soundToggle.classList.toggle('muted', !soundEnabled);
+      soundToggle.setAttribute('aria-pressed', String(soundEnabled));
+      const label = soundEnabled ? 'Отключить озвучку ответов' : 'Включить озвучку ответов';
+      soundToggle.setAttribute('aria-label', label);
+      soundToggle.title = label;
+    }
+
     function pause() {
-      clearTimeout(timer);
-      timer = null;
+      playback.cancel();
     }
 
     function resume() {
-      if (!pending || timer !== null || document.hidden || !quiz.getClientRects().length) return;
-      timer = setTimeout(() => {
-        timer = null;
-        if (!document.hidden && quiz.getClientRects().length) advance();
-      }, ANSWER_FEEDBACK_DELAY_MS);
+      if (!pending || playback.isPending() || document.hidden || !quiz.getClientRects().length) return;
+      playback.schedule(false, cards[index].item.char);
     }
 
     function renderHint() {
@@ -433,7 +505,7 @@ function initializeWordPractice(dictionary) {
       renderAnswer();
       if (checkWasFocused) next.focus({ preventScroll: true });
       pending = true;
-      resume();
+      playback.schedule(soundEnabled, item.char);
     }
 
     function finish() {
@@ -478,6 +550,7 @@ function initializeWordPractice(dictionary) {
       previous.disabled = true;
       next.disabled = true;
       check.disabled = true;
+      startStatus.textContent = '';
       banner.textContent = '';
       banner.className = '';
       banner.parentElement.querySelector('.results-list')?.remove();
@@ -486,17 +559,30 @@ function initializeWordPractice(dictionary) {
     }
 
     function start() {
+      const requestedCount = Number(element('quiz-count').value);
+      const count = [10, 25, 50].includes(requestedCount) ? requestedCount : 10;
       const selectedPool = element('quiz-pool').value;
       const pool = selectedPool === 'all' ? dictionary : dictionary.slice(-Number(selectedPool));
-      cards = shuffle(pool).slice(0, 10).map(item => ({ item, draft: '', hintOpen: false, attempt: null }));
+      if (!pool.length) {
+        startStatus.textContent = 'В словаре пока нет слов для раунда.';
+        return;
+      }
+      startStatus.textContent = '';
+      cards = shuffle(pool).slice(0, Math.min(count, pool.length))
+        .map(item => ({ item, draft: '', hintOpen: false, attempt: null }));
       element('quiz-start').hidden = true;
       element('quiz-round').hidden = false;
       restart.className = 'test-restart-during';
       quiz.hidden = false;
-      if (cards.length) renderCard(false);
-      else finish();
+      renderCard(false);
     }
 
+    updateSoundButton();
+    soundToggle.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      updateSoundButton();
+      if (pending) playback.schedule(soundEnabled, cards[index].item.char);
+    });
     speaker.addEventListener('click', () => speakChinese(cards[index].item.char));
     previous.addEventListener('click', goBack);
     next.addEventListener('click', advance);
@@ -520,7 +606,7 @@ function initializeWordPractice(dictionary) {
       if (cards[index]?.attempt) advance();
       else submit();
     });
-    for (const control of [speaker, previous, next, check, hintLink]) {
+    for (const control of [soundToggle, speaker, previous, next, check, hintLink]) {
       control.addEventListener('pointerdown', event => {
         if (event.isPrimary && event.button === 0 && document.activeElement === input) event.preventDefault();
       });
@@ -924,7 +1010,7 @@ function initializeQuiz(dictionary) {
 
   modules["js/hanzi.js"] = (() => {
     const { makeElement, shuffle } = modules["js/utils.js"];
-    const { speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
+    const { createPlayback, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
 
 // === HANZI PRACTICE: ввод показанного иероглифа ===
 const HanziPractice = (() => {
@@ -1007,60 +1093,6 @@ const HanziPractice = (() => {
     return true;
   }
 
-  // Отмена звука/таймера делает устаревшие callbacks бездействующими.
-  function createPlayback({ speak, stop, setTimer, clearTimer, onAdvance, isActive }) {
-    let version = 0, timer = null, pending = false, ownsAudio = false;
-    function stopAudio() {
-      if (!ownsAudio) return;
-      ownsAudio = false;
-      try { stop(); } catch (_) {}
-    }
-    function cancel() {
-      version++;
-      if (timer !== null) clearTimer(timer);
-      timer = null;
-      pending = false;
-      stopAudio();
-    }
-    function schedule(enabled, char) {
-      cancel();
-      const current = version;
-      pending = true;
-      function advanceWhenVisible() {
-        if (current !== version || !pending) return;
-        pending = false;
-        timer = null;
-        if (isActive()) onAdvance();
-      }
-      if (!enabled) { timer = setTimer(advanceWhenVisible, 1005); return; }
-      let finished = false;
-      function done() {
-        if (finished || current !== version) return;
-        finished = true;
-        if (timer !== null) clearTimer(timer);
-        stopAudio();
-        timer = setTimer(advanceWhenVisible, 505);
-      }
-      ownsAudio = true;
-      timer = setTimer(done, 8000);
-      try { speak(char, done); } catch (_) { done(); }
-    }
-    function play(char) {
-      cancel();
-      const current = version;
-      ownsAudio = true;
-      timer = setTimer(() => { if (current === version) cancel(); }, 8000);
-      try {
-        speak(char, () => {
-          if (current !== version) return;
-          if (timer !== null) clearTimer(timer);
-          timer = null;
-          ownsAudio = false;
-        });
-      } catch (_) { cancel(); }
-    }
-    return Object.freeze({ cancel, schedule, play, isPending: () => pending });
-  }
   // IME может завершить композицию до события Enter/submit (например, в Safari).
   function canSubmit(composing, lastCompositionEnd, now, event = {}) {
     return !composing && !event.isComposing && event.keyCode !== 229 && now - lastCompositionEnd > 50;
