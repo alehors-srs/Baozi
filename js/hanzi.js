@@ -1,5 +1,5 @@
 import { makeElement, shuffle } from './utils.js';
-import { speakChineseWithCallback, stopSpeech } from './speech.js';
+import { createPlayback, speakChineseWithCallback, stopSpeech } from './speech.js';
 
 // === HANZI PRACTICE: ввод показанного иероглифа ===
 const HanziPractice = (() => {
@@ -82,60 +82,6 @@ const HanziPractice = (() => {
     return true;
   }
 
-  // Отмена звука/таймера делает устаревшие callbacks бездействующими.
-  function createPlayback({ speak, stop, setTimer, clearTimer, onAdvance, isActive }) {
-    let version = 0, timer = null, pending = false, ownsAudio = false;
-    function stopAudio() {
-      if (!ownsAudio) return;
-      ownsAudio = false;
-      try { stop(); } catch (_) {}
-    }
-    function cancel() {
-      version++;
-      if (timer !== null) clearTimer(timer);
-      timer = null;
-      pending = false;
-      stopAudio();
-    }
-    function schedule(enabled, char) {
-      cancel();
-      const current = version;
-      pending = true;
-      function advanceWhenVisible() {
-        if (current !== version || !pending) return;
-        pending = false;
-        timer = null;
-        if (isActive()) onAdvance();
-      }
-      if (!enabled) { timer = setTimer(advanceWhenVisible, 1005); return; }
-      let finished = false;
-      function done() {
-        if (finished || current !== version) return;
-        finished = true;
-        if (timer !== null) clearTimer(timer);
-        stopAudio();
-        timer = setTimer(advanceWhenVisible, 505);
-      }
-      ownsAudio = true;
-      timer = setTimer(done, 8000);
-      try { speak(char, done); } catch (_) { done(); }
-    }
-    function play(char) {
-      cancel();
-      const current = version;
-      ownsAudio = true;
-      timer = setTimer(() => { if (current === version) cancel(); }, 8000);
-      try {
-        speak(char, () => {
-          if (current !== version) return;
-          if (timer !== null) clearTimer(timer);
-          timer = null;
-          ownsAudio = false;
-        });
-      } catch (_) { cancel(); }
-    }
-    return Object.freeze({ cancel, schedule, play, isPending: () => pending });
-  }
   // IME может завершить композицию до события Enter/submit (например, в Safari).
   function canSubmit(composing, lastCompositionEnd, now, event = {}) {
     return !composing && !event.isComposing && event.keyCode !== 229 && now - lastCompositionEnd > 50;

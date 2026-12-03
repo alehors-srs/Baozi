@@ -58,9 +58,17 @@
 
 <!-- TAB 1: 字 - АБВ -->
 <div class="tab-content word-panel" id="tab1" hidden>
-  <p class="subtitle">Переведите 10 иероглифов на русский</p>
+  <p class="subtitle">Переведите иероглифы на русский</p>
   <div id="quiz-start" style="text-align: center;">
-    <div class="test-settings" style="grid-template-columns: minmax(0, 1fr); max-width: 150px;">
+    <div class="test-settings">
+      <div>
+        <label for="quiz-count">Количество слов:</label>
+        <select class="test-count-select" id="quiz-count">
+          <option value="10" selected>10 слов</option>
+          <option value="25">25 слов</option>
+          <option value="50">50 слов</option>
+        </select>
+      </div>
       <div>
         <label for="quiz-pool">Последних слов:</label>
         <select class="test-count-select" id="quiz-pool">
@@ -71,6 +79,7 @@
         </select>
       </div>
     </div>
+    <p class="test-start-status" id="quiz-start-status" role="status"></p>
     <button type="button" class="test-btn" id="quiz-start-btn">Начать раунд</button>
   </div>
   <div id="quiz-round" hidden>
@@ -84,9 +93,17 @@
 
 <!-- TAB 2: АБВ - 字 -->
 <div class="tab-content word-panel" id="tab2" hidden>
-  <p class="subtitle">Переведите 10 русских слов на китайский</p>
+  <p class="subtitle">Переведите русские слова на китайский</p>
   <div id="quiz-start2" style="text-align: center;">
-    <div class="test-settings" style="grid-template-columns: minmax(0, 1fr); max-width: 150px;">
+    <div class="test-settings">
+      <div>
+        <label for="quiz-count2">Количество слов:</label>
+        <select class="test-count-select" id="quiz-count2">
+          <option value="10" selected>10 слов</option>
+          <option value="25">25 слов</option>
+          <option value="50">50 слов</option>
+        </select>
+      </div>
       <div>
         <label for="quiz-pool2">Последних слов:</label>
         <select class="test-count-select" id="quiz-pool2">
@@ -97,6 +114,7 @@
         </select>
       </div>
     </div>
+    <p class="test-start-status" id="quiz-start-status2" role="status"></p>
     <button type="button" class="test-btn" id="quiz-start-btn2">Начать раунд</button>
   </div>
   <div id="quiz-round2" hidden>
