@@ -535,6 +535,14 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
 }
 
 
+.dictionary-count {
+  margin-bottom: 8px;
+  color: #2c3e50;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+}
+
 .dictionary-heading {
   font-size: 1.17em;
   font-weight: 700;
