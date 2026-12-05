@@ -535,6 +535,26 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
 }
 
 
+body:has(#tab6.active) .section-navigation:not([hidden]) {
+  display: grid;
+  /* The last column matches the outer margin of the centered 700px dictionary cards. */
+  grid-template-columns: auto minmax(0, 1fr) max(0px, (100% - 700px) / 2);
+  align-items: center;
+}
+
+.dictionary-count {
+  display: none;
+  margin-inline-start: 12px;
+  color: #2c3e50;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+}
+
+body:has(#tab6.active) .dictionary-count {
+  display: block;
+}
+
 .dictionary-heading {
   font-size: 1.17em;
   font-weight: 700;

@@ -3,6 +3,7 @@ import { makeSpeakButton } from './speech.js';
 
 function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions }) {
   const dictionary = store.words;
+  const dictionaryCount = document.getElementById('dictionary-count');
 
   function searchDictionary(query) {
     const q = query.trim().toLowerCase();
@@ -441,6 +442,8 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   return {
     renderInitial: () => renderDictResults(dictionary),
     refresh(focusWord) {
+      const countText = `Слов в словаре: ${dictionary.length}`;
+      if (dictionaryCount.textContent !== countText) dictionaryCount.textContent = countText;
       updateAddWordMatches();
       renderDictResults(searchDictionary(dictSearch.value), focusWord);
     }
