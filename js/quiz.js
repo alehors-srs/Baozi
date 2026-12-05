@@ -1,5 +1,5 @@
 import { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } from './utils.js';
-import { speakChinese, speakChineseWithCallback, stopSpeech } from './speech.js';
+import { makeSpeakButton, speakChinese, speakChineseWithCallback, stopSpeech } from './speech.js';
 
 function initializeQuiz(dictionary) {
   let testQuestions = [];
@@ -123,7 +123,10 @@ function initializeQuiz(dictionary) {
       charDiv.title = 'Нажмите, чтобы прослушать';
       charDiv.addEventListener('click', () => speakChinese(q.char));
     }
-    card.appendChild(charDiv);
+    const charRow = document.createElement('div');
+    charRow.className = 'test-char-row';
+    charRow.append(charDiv, makeSpeakButton(q.char, 'speak-btn-sm'));
+    card.appendChild(charRow);
 
     if (isReview || q.userAnswer !== null) {
       const pinyinDiv = document.createElement('div');
@@ -200,7 +203,7 @@ function initializeQuiz(dictionary) {
     const pinyinDiv = document.createElement('div');
     pinyinDiv.className = 'test-pinyin';
     pinyinDiv.textContent = q.pinyin;
-    charDiv.insertAdjacentElement('afterend', pinyinDiv);
+    charDiv.parentElement.insertAdjacentElement('afterend', pinyinDiv);
 
     // Make character clickable for audio
     charDiv.classList.add('test-char-clickable');
