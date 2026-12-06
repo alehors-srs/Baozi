@@ -67,7 +67,7 @@ window.dictionary = [
   },
   {
     "char": "关系",
-    "pinyin": "guānxi",
+    "pinyin": "guānxì",
     "translation": "связь, отношение"
   },
   {
@@ -92,7 +92,7 @@ window.dictionary = [
   },
   {
     "char": "不客气",
-    "pinyin": "bùkěqi",
+    "pinyin": "bú kèqi",
     "translation": "не стесняйтесь, не за что"
   },
   {
@@ -292,7 +292,7 @@ window.dictionary = [
   },
   {
     "char": "女儿",
-    "pinyin": "nǚ'er",
+    "pinyin": "nǚ’ér",
     "translation": "дочь"
   },
   {
@@ -997,7 +997,7 @@ window.dictionary = [
   },
   {
     "char": "早上",
-    "pinyin": "zǎoshàng",
+    "pinyin": "zǎoshang",
     "translation": "утро"
   },
   {
@@ -1042,7 +1042,7 @@ window.dictionary = [
   },
   {
     "char": "晚上",
-    "pinyin": "wǎnshàng",
+    "pinyin": "wǎnshang",
     "translation": "Вечер, вечером"
   },
   {
