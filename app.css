@@ -89,8 +89,8 @@
   margin: 0 auto 20px;
   padding: 10px 12px;
   border: 1px solid rgba(44, 62, 80, 0.30);
-  border-radius: 14px;
-  background: #f9fbfd;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.50);
   color: #2c3e50;
   font-size: 0.875rem;
   line-height: 1.35;
