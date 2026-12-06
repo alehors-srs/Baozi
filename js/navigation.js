@@ -1,10 +1,11 @@
 function initializeNavigation(wordPractice) {
   // Подгоняем названия по ширине после загрузки шрифта и изменения экрана.
+  const home = document.getElementById('home');
   const sectionMenu = document.querySelector('.tabs');
   let sectionLabelFrame = null;
 
   function fitSectionLabels() {
-    if (sectionMenu.hidden) return;
+    if (home.hidden) return;
     sectionMenu.querySelectorAll('.tab').forEach(button => {
       const label = button.querySelector('.tab-label');
       if (!label) return;
@@ -56,7 +57,7 @@ function initializeNavigation(wordPractice) {
       button.setAttribute('aria-expanded', 'false');
     });
     sectionNavigation.hidden = true;
-    sectionMenu.hidden = false;
+    home.hidden = false;
     scheduleSectionLabelFit();
     if (lastSectionButton) lastSectionButton.focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -79,7 +80,7 @@ function initializeNavigation(wordPractice) {
 
       if (sectionId === 'tab-words') wordPractice.resume(activeWordPanel);
       lastSectionButton = tab;
-      sectionMenu.hidden = true;
+      home.hidden = true;
       sectionNavigation.hidden = false;
       backToSectionsButton.focus({ preventScroll: true });
       window.scrollTo(0, 0);

@@ -11,9 +11,11 @@ MODULE_FILES = (
     'js/config.js', 'js/utils.js', 'js/navigation.js', 'js/speech.js',
     'js/word-practice.js', 'js/quiz.js', 'js/hanzi.js', 'js/names.js',
     'js/dictionary-store.js', 'js/sheets-api.js', 'js/dictionary-ui.js',
-    'js/dictionary-photo.js', 'js/ai-api.js',
+    'js/dictionary-photo.js', 'js/ai-api.js', 'js/hsk-stats.js',
 )
 DATA_SCRIPTS = ('site-config.js', 'words.js', 'names.js')
+HSK_REFERENCE = 'data/hsk-vocab.json'
+HSK_EMBED_MARKER = '/* __EMBEDDED_HSK_VOCAB__ */'
 FILE_APP = 'app.file.js'
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r'[A-Za-z_$][\w$]*'
@@ -53,6 +55,11 @@ def render_file_app(root):
         active.remove(name)
         exports[name] = public
         source = '\n'.join(body).strip('\n')
+        if name == 'app.js':
+            if source.count(HSK_EMBED_MARKER) != 1:
+                raise ValueError(f'Expected exactly one occurrence of {HSK_EMBED_MARKER}')
+            reference = (root / HSK_REFERENCE).read_text(encoding='utf-8').strip()
+            source = source.replace(HSK_EMBED_MARKER, reference)
         prefix = '\n'.join(dependencies)
         block = [f'  modules[{json.dumps(name)}] = (() => {{']
         if prefix:

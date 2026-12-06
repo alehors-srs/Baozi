@@ -35,6 +35,7 @@ class ClientContractTests(unittest.TestCase):
         self.run_js(r"""
 import assert from 'node:assert/strict';
 import { createDictionaryStore } from './js/dictionary-store.js';
+import { createHskCounter } from './js/hsk-stats.js';
 import { checkAnswer, checkPinyin, isExactWordMatch, normalizeWordPinyin, uniqueDictionaryWords } from './js/utils.js';
 
 const document = new EventTarget();
@@ -49,6 +50,8 @@ const local = word('好', 'hǎo', 'хорошо');
 const added = word('猫', 'māo', 'кошка');
 const duplicate = word(' 你\u200B ', ' NĬ ', ' ТЫ ');
 const alternate = word('你', 'nǐ', 'Вы');
+const count = createHskCounter([cached, local, added, word('见面', 'jiànmiàn', 'встретиться')]
+  .map(({ char, pinyin }, index) => ({ id: char, level: index + 1, char, pinyin })));
 assert(isExactWordMatch(cached, duplicate));
 assert.equal(normalizeWordPinyin(' NĬ '), 'nǐ');
 assert.deepEqual(uniqueDictionaryWords([cached, duplicate, alternate]), [cached, alternate]);
@@ -73,7 +76,7 @@ const store = createDictionaryStore({
     assert.equal(action, 'getDictionary');
     return new Promise(resolve => reads.push(resolve));
   },
-  onChange(focusWord) { changes.push({ snapshot: store.snapshot(), focusWord }); }
+  onChange(focusWord) { changes.push({ snapshot: store.snapshot(), focusWord, stats: count(store.words) }); }
 });
 store.initialize();
 assert.strictEqual(store.words, dictionary);
@@ -82,6 +85,7 @@ assert.deepEqual(dictionary, [cached, local]);
 assert.deepEqual(JSON.parse(storage.get(config.customWordsKey)), [local]);
 assert(store.sharedEntries().has(dictionary[0]));
 assert(!store.sharedEntries().has(dictionary[1]));
+assert.equal(changes.at(-1).stats.total, 2);
 assert.equal(reads.length, 1);
 const startedRound = store.snapshot();
 
@@ -89,6 +93,7 @@ store.beginMutation('add');
 assert(store.isAdding());
 assert(!store.isEditing());
 assert(store.rememberConfirmedSharedWord(added));
+assert.equal(changes.at(-1).stats.levels[2].learned, 1);
 store.finishMutation();
 assert(!store.isAdding());
 reads[0]({ version: 'b'.repeat(64), words: [cached] });
@@ -99,19 +104,101 @@ assert.deepEqual(dictionary, [cached, added, local]);
 reads[1]({ version: 'c'.repeat(64), words: [cached, added, alternate] });
 await new Promise(resolve => setTimeout(resolve, 0));
 assert.deepEqual(dictionary, [cached, added, alternate, local]);
+assert.equal(changes.at(-1).stats.total, 3);
 assert.deepEqual(startedRound, [cached, local]);
 assert.notStrictEqual(startedRound[0], dictionary[0]);
 assert.deepEqual(JSON.parse(storage.get(otherKey)), [alternate]);
 assert.equal(JSON.parse(storage.get(config.sharedCacheKey)).version, 'c'.repeat(64));
 
 store.beginMutation('edit');
-const edited = word('猫', 'māo', 'кот');
+const edited = word('猫', 'mào', 'кот');
 assert(store.replaceConfirmedSharedWord(added, edited));
 store.rebuildWorkingDictionary(edited);
 assert.deepEqual(dictionary, [cached, edited, alternate, local]);
-assert.deepEqual(changes.at(-1), { snapshot: dictionary, focusWord: edited });
+assert.deepEqual(changes.at(-1).snapshot, dictionary);
+assert.strictEqual(changes.at(-1).focusWord, edited);
+assert.equal(changes.at(-1).stats.levels[2].learned, 0);
+assert.equal(changes.at(-1).stats.needsReview, 1);
 store.finishMutation();
+
+// Removing a row in Sheets arrives as a new authoritative dictionary.
+assert.equal(reads.length, 3);
+reads[2]({ version: 'd'.repeat(64), words: [cached, alternate] });
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.deepEqual(dictionary, [cached, alternate, local]);
+assert.equal(changes.at(-1).stats.total, 2);
+assert.equal(changes.at(-1).stats.needsReview, 0);
 """)
+
+    def test_hsk_reference_and_unique_positions(self):
+        self.run_js(r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createHskCounter } from './js/hsk-stats.js';
+
+const reference = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+const count = createHskCounter(reference);
+assert.deepEqual(count([]).levels.map(level => level.total), [300, 200, 500, 1000]);
+const disputed = new Set(['点/diǎn', '会/huì', '两/liǎng', '等/děng', '过去/guòqù',
+  '花/huā', '站/zhàn', '生/shēng']);
+for (const entry of reference) {
+  const { char, pinyin, level, variants = [] } = entry;
+  for (const form of [{ char, pinyin }, ...variants]) {
+    const stats = count([{ char, pinyin, ...form }]);
+    assert.equal(stats.total, 1);
+    if (disputed.has(char + '/' + pinyin)) {
+      assert.equal(stats.needsReview, 1);
+    } else {
+      assert.equal(stats.levels[level - 1].learned, 1, JSON.stringify(form));
+    }
+  }
+}
+
+const fixture = [
+  { id: 'bank', level: 1, char: '银行', pinyin: 'yínháng', variants: [{ char: '銀行' }] },
+  { id: 'walk', level: 2, char: '行', pinyin: 'xíng' },
+  { id: 'row', level: 3, char: '行', pinyin: 'háng' },
+  { id: 'green', level: 4, char: '绿', pinyin: 'lǜ' },
+  { id: 'clap', level: 4, char: '拍', pinyin: 'pāi' },
+  { id: 'jacket', level: 4, char: '皮袄', pinyin: 'pí’ǎo' },
+  { id: 'daughter', level: 4, char: '女儿', pinyin: 'nǚ’ér' }
+];
+const countFixture = createHskCounter(fixture);
+const words = [
+  { char: '银行', pinyin: 'yín háng', translation: 'банк' },
+  { char: ' 银行 ', pinyin: ' YIN2  HANG2 ', translation: 'банковское учреждение' },
+  { char: '銀行', pinyin: 'yin2hang2' },
+  { char: '行', pinyin: 'xing2' },
+  { char: '行', pinyin: 'HÁNG' },
+  { char: '行', pinyin: '' },
+  { char: '行', pinyin: 'xing4' },
+  { char: '行', pinyin: 'xìng' },
+  { char: '绿', pinyin: 'lu:4' },
+  { char: '绿', pinyin: 'lv4' },
+  { char: '绿', pinyin: 'lu4' },
+  { char: '女儿', pinyin: 'nv3 er2' },
+  { char: '女儿', pinyin: "nü3'er2" },
+  { char: '拍', pinyin: 'pai4' },
+  { char: '带背光', pinyin: 'dài bèiguāng' },
+  { char: '带背光', pinyin: 'dai4 bei4 guang1' }
+];
+assert.deepEqual(countFixture(words), {
+  total: 10,
+  levels: [
+    { level: 1, learned: 1, total: 1 },
+    { level: 2, learned: 1, total: 1 },
+    { level: 3, learned: 1, total: 1 },
+    { level: 4, learned: 2, total: 4 }
+  ],
+  outside: 1,
+  needsReview: 4
+});
+assert.equal(countFixture([{ char: '皮袄', pinyin: 'pi2ao3' }]).levels[3].learned, 1);
+assert.equal(countFixture([{ char: '皮袄', pinyin: 'piao3' }]).needsReview, 1);
+assert.equal(count([{ char: '爸爸', pinyin: 'ba4ba0' }, { char: '爸爸', pinyin: 'ba4 ba5' }]).levels[0].learned, 1);
+assert.equal(count([{ char: '谁', pinyin: 'shei2' }, { char: '谁', pinyin: 'shui2' }]).total, 1);
+assert.equal(count([{ char: '熟', pinyin: 'shóu' }]).levels[3].learned, 1);
+""", build_file_app.HSK_REFERENCE)
 
     def test_sheets_transport_validates_responses_and_cleans_up(self):
         self.run_js(r"""
@@ -237,6 +324,11 @@ assert.deepEqual(JSON.parse(init.body), { site: 'chinese-quiz', image: 'image-da
             )
             self.assertIn(f"script.src = '{prefix}app.js'", html)
             self.assertIn(f"script.src = '{prefix}app.file.js'", html)
+            self.assertIn(f'data-reference="{prefix}{build_file_app.HSK_REFERENCE}"', html)
+            hsk_reference = (ROOT / build_file_app.HSK_REFERENCE).read_bytes()
+            self.assertEqual((path / prefix / build_file_app.HSK_REFERENCE).read_bytes(), hsk_reference)
+            self.assertIn((ROOT / build_file_app.HSK_REFERENCE).read_text(encoding='utf-8').strip(),
+                          (path / prefix / build_file_app.FILE_APP).read_text(encoding='utf-8'))
             self.assertEqual(
                 {p.relative_to(path / prefix).as_posix() for p in (path / prefix).rglob('*.js')},
                 set(prepare_site.JAVASCRIPT),
@@ -268,6 +360,7 @@ for (const site of ['Baozi', 'chinese-quiz']) {
   const url = file => new URL(file, scope).href;
   const cacheKey = request => typeof request === 'string' ? request : request.url;
   const moduleUrl = url('assets/' + version + '/js/hanzi.js');
+  const hskUrl = url('assets/' + version + '/data/hsk-vocab.json');
   const indexUrl = url('index.html');
   let loadFailure, wrongMime, staleHtml, offline = false, installs = 0, claims = 0;
   let realNetwork = 0;
@@ -280,7 +373,8 @@ for (const site of ['Baozi', 'chinese-quiz']) {
     if (request.url === indexUrl && staleHtml) return new Response('<html>previous build</html>');
     const body = fs.readFileSync(path.join(root, file));
     return new Response(body, {
-      headers: { 'Content-Type': file.endsWith('.js') && wrongMime !== request.url ? 'text/javascript' : 'text/html' }
+      headers: { 'Content-Type': wrongMime === request.url ? 'text/html' :
+        file.endsWith('.js') ? 'text/javascript' : file.endsWith('.json') ? 'application/json' : 'text/html' }
     });
   }
   async function open(name) {
@@ -319,7 +413,9 @@ for (const site of ['Baozi', 'chinese-quiz']) {
   };
   const old = await open(key + versions.old);
   const oldUrl = url('app.js?v=' + versions.old);
+  const oldHskUrl = url('assets/' + versions.old + '/data/hsk-vocab.json');
   await old.put(oldUrl, new Response('classic app'));
+  await old.put(oldHskUrl, new Response('previous HSK vocabulary'));
   await old.put(indexUrl, new Response('old page'));
   await open(key + versions.incomplete);
   await open(sibling);
@@ -336,6 +432,9 @@ for (const site of ['Baozi', 'chinese-quiz']) {
   wrongMime = moduleUrl;
   await assert.rejects(trigger('install'), /MIME/);
   assert.equal(installs, 0);
+  wrongMime = hskUrl;
+  await assert.rejects(trigger('install'), /HSK reference MIME/);
+  assert.equal(installs, 0);
   wrongMime = null;
   await trigger('install');
   assert.equal(installs, 1);
@@ -351,6 +450,8 @@ for (const site of ['Baozi', 'chinese-quiz']) {
   const request = (href, mode = 'same-origin') => ({ request: { url: href, method: 'GET', mode } });
   assert.match(await (await trigger('fetch', request(scope, 'navigate'))).text(), new RegExp(version));
   assert.match(await (await trigger('fetch', request(moduleUrl))).text(), /initializeHanziPractice/);
+  assert.equal((await (await trigger('fetch', request(hskUrl))).json()).length, 2000);
+  assert.equal(await (await trigger('fetch', request(oldHskUrl))).text(), 'previous HSK vocabulary');
   assert.equal(await (await trigger('fetch', request(oldUrl))).text(), 'classic app');
   assert.equal(trigger('fetch', request(moduleUrl + '?unexpected=1')), undefined);
   assert.equal(trigger('fetch', request(url('private'))), undefined);

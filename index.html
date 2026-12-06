@@ -20,6 +20,7 @@
 <body>
 <h1>Тренировка иероглифов</h1>
 
+<div id="home">
 <nav class="tabs" aria-label="Разделы тренажера">
   <button type="button" class="tab" data-tab="tab10"
           aria-controls="tab10" aria-expanded="false"><span class="tab-label">Иероглифы</span></button>
@@ -34,6 +35,19 @@
   <button type="button" class="tab" data-tab="tab8"
           aria-controls="tab8" aria-expanded="false"><span class="tab-label">Имена</span></button>
 </nav>
+<section class="hsk-stats" id="hsk-stats" aria-label="Освоение словаря HSK 3.0"
+         data-reference="data/hsk-vocab.json">
+  <p id="hsk-status" role="status">Загружается статистика HSK…</p>
+  <div id="hsk-summary" hidden>
+    <p class="hsk-summary-total">Слов в словаре — <strong id="hsk-total"></strong></p>
+    <ul class="hsk-levels" id="hsk-levels"></ul>
+    <div class="hsk-summary-other">
+      <p>Вне словаря HSK — <span id="hsk-outside"></span></p>
+      <p id="hsk-review" hidden></p>
+    </div>
+  </div>
+</section>
+</div>
 <div class="section-navigation" id="section-navigation" hidden>
   <button type="button" class="back-to-sections" id="back-to-sections">← К разделам</button>
 </div>
