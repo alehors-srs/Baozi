@@ -112,7 +112,7 @@
 .hsk-level-label { font-weight: 600; }
 .hsk-level-count, .hsk-level-percent { text-align: right; white-space: nowrap; }
 .hsk-progress {
-  --hsk-progress-fill: linear-gradient(to right, #70c68b, #17653a);
+  --hsk-progress-fill: #27ae60;
   width: 100%;
   height: 7px;
   appearance: none;
