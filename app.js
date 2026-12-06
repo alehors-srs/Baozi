@@ -10,9 +10,10 @@ import { createSheetsApi } from './js/sheets-api.js';
 import { initializeDictionaryUI } from './js/dictionary-ui.js';
 import { initializeDictionaryPhoto } from './js/dictionary-photo.js';
 import { createAiApi } from './js/ai-api.js';
+import { initializeHskStats } from './js/hsk-stats.js';
 import { initializeSentences } from './sentences.js';
 
-function initializeApp() {
+function initializeApp(embeddedHskReference) {
   const config = readConfig();
   const dictionary = window.dictionary;
   if (!dictionary) {
@@ -28,10 +29,12 @@ function initializeApp() {
   initializeNavigation(initializeWordPractice(store.words));
   const dictionaryUI = initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions });
   const dictionaryPhoto = initializeDictionaryPhoto({ store, requestSheets, requireConfiguration, fetchPhotoWords });
+  const refreshHskStats = initializeHskStats(store.words, embeddedHskReference);
 
   function refreshDictionaryViews(focusWord) {
     dictionaryPhoto.updateDuplicates();
     dictionaryUI.refresh(focusWord);
+    refreshHskStats();
   }
 
   store.initialize();
@@ -59,4 +62,4 @@ function initializeApp() {
   initializeSentences({ config, snapshot: window.TrainerDictionary.snapshot, speakChinese });
 }
 
-initializeApp();
+initializeApp(/* __EMBEDDED_HSK_VOCAB__ */);

@@ -4,10 +4,11 @@ const SCOPE = self.registration.scope;
 const CACHE_PREFIX = 'chinese-trainer:' + SCOPE + ':';
 const CACHE_NAME = CACHE_PREFIX + BUILD_VERSION;
 const JAVASCRIPT_FILES = /* __SITE_JAVASCRIPT__ */ [];
+const HSK_REFERENCE = 'data/hsk-vocab.json';
 const INDEX_URL = new URL('index.html', SCOPE).href;
 const READY_URL = new URL('sw.js?complete=' + BUILD_VERSION, SCOPE).href;
 const FILES = [
-  'index.html', ...JAVASCRIPT_FILES,
+  'index.html', ...JAVASCRIPT_FILES, HSK_REFERENCE,
   ...['app.css', 'manifest.json'].map(file => file + '?v=' + BUILD_VERSION),
   'fonts/ReggaeOne-Regular.woff2', 'images/background.jpg',
   'images/favicon_16.png', 'images/favicon_32.png', 'images/favicon_48.ico',
@@ -32,6 +33,7 @@ async function findPreviousRelease(names) {
 function isPreviousReleaseRequest(url) {
   const relative = url.href.slice(SCOPE.length);
   return /^assets\/[a-f0-9]{20}\/(?:[a-z0-9.-]+\/)*[a-z0-9.-]+\.js$/.test(relative) ||
+    /^assets\/[a-f0-9]{20}\/data\/hsk-vocab\.json$/.test(relative) ||
     /^(?:app\.js|sentences\.js|site-config\.js|words\.js|names\.js|app\.css|manifest\.json)\?v=[a-f0-9]{20}$/.test(relative);
 }
 
@@ -49,6 +51,10 @@ self.addEventListener('install', event => {
       if (!/^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i.test(contentType)) {
         throw new Error('Invalid JavaScript MIME type: ' + url);
       }
+    }
+    const reference = await cache.match(new URL(HSK_REFERENCE, SCOPE).href);
+    if (!/^application\/json(?:\s*;|$)/i.test(reference?.headers.get('Content-Type') || '')) {
+      throw new Error('Invalid HSK reference MIME type');
     }
     await cache.put(READY_URL, new Response());
     await self.skipWaiting();

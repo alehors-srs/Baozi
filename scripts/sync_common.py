@@ -7,13 +7,13 @@ import re
 import shutil
 
 if __package__:
-    from .build_file_app import FILE_APP, MODULE_FILES
+    from .build_file_app import FILE_APP, HSK_REFERENCE, MODULE_FILES
 else:
-    from build_file_app import FILE_APP, MODULE_FILES
+    from build_file_app import FILE_APP, HSK_REFERENCE, MODULE_FILES
 
-# Workflows, settings, dictionaries, manifest and media are deliberately absent.
+# Site workflows, settings, personal dictionaries, manifest and media stay in each repository.
 COMMON_FILES = (
-    'index.html', 'app.css', 'sw.js', *MODULE_FILES, FILE_APP,
+    'index.html', 'app.css', 'sw.js', *MODULE_FILES, FILE_APP, HSK_REFERENCE,
     'scripts/build_file_app.py', 'scripts/check_client_js.py',
     'scripts/prepare_site.py', 'scripts/sync_dictionary.py', 'scripts/sync_common.py',
     'tests/test_sync_dictionary.py', 'tests/test_common_code.py', 'tests/test_client_contracts.py',
