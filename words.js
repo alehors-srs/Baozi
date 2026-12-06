@@ -878,7 +878,7 @@ window.dictionary = [
   {
     "char": "电话",
     "pinyin": "diànhuà",
-    "translation": "телефон"
+    "translation": "телефон, звонок (по телефону)"
   },
   {
     "char": "饭店",
@@ -889,16 +889,6 @@ window.dictionary = [
     "char": "幺",
     "pinyin": "yāo",
     "translation": "один, 1 (в номере телефона)"
-  },
-  {
-    "char": "用",
-    "pinyin": "yòng",
-    "translation": "использовать, нуждаться, польза"
-  },
-  {
-    "char": "电话",
-    "pinyin": "diànhuà",
-    "translation": "звонить (по телефону)"
   },
   {
     "char": "知道",
@@ -913,7 +903,7 @@ window.dictionary = [
   {
     "char": "用",
     "pinyin": "yòng",
-    "translation": "использовать, польза"
+    "translation": "использовать, нуждаться, польза"
   },
   {
     "char": "不用",
@@ -993,7 +983,7 @@ window.dictionary = [
   {
     "char": "打电话",
     "pinyin": "dǎdiànhuà",
-    "translation": "Звонок, звонить по телефону"
+    "translation": "звонить (по телефону)"
   },
   {
     "char": "现在",
