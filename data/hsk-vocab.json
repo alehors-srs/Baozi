@@ -246,7 +246,7 @@
   {"id":"hsk1-星期天-xīngqītiān","level":1,"char":"星期天","pinyin":"xīngqītiān"},
   {"id":"hsk1-休息-xiūxi","level":1,"char":"休息","pinyin":"xiūxi"},
   {"id":"hsk1-学-xué","level":1,"char":"学","pinyin":"xué"},
-  {"id":"hsk1-学生-xuéshēng","level":1,"char":"学生","pinyin":"xuéshēng"},
+  {"id":"hsk1-学生-xuésheng","level":1,"char":"学生","pinyin":"xuésheng"},
   {"id":"hsk1-学习-xuéxí","level":1,"char":"学习","pinyin":"xuéxí"},
   {"id":"hsk1-学校-xuéxiào","level":1,"char":"学校","pinyin":"xuéxiào"},
   {"id":"hsk1-雪-xuě","level":1,"char":"雪","pinyin":"xuě"},
