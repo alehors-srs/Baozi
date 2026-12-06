@@ -37,9 +37,9 @@
 </nav>
 <section class="hsk-stats" id="hsk-stats" aria-label="Освоение словаря HSK 3.0"
          data-reference="data/hsk-vocab.json">
+  <p class="hsk-summary-total" data-dictionary-record-count></p>
   <p id="hsk-status" role="status">Загружается статистика HSK…</p>
   <div id="hsk-summary" hidden>
-    <p class="hsk-summary-total">Слов в словаре — <strong id="hsk-total"></strong></p>
     <ul class="hsk-levels" id="hsk-levels"></ul>
     <div class="hsk-summary-other">
       <p>Вне словаря HSK — <span id="hsk-outside"></span></p>
@@ -145,7 +145,7 @@
 
 <!-- TAB 6: Словарь -->
 <div class="tab-content" id="tab6">
-  <p class="dictionary-count" id="dictionary-count" role="status"></p>
+  <p class="dictionary-count" id="dictionary-count" data-dictionary-record-count role="status"></p>
   <p class="subtitle">Поиск по иероглифам, пиньиню и русским словам</p>
 
   <!-- Add word form -->

@@ -29,9 +29,14 @@ function initializeApp(embeddedHskReference) {
   initializeNavigation(initializeWordPractice(store.words));
   const dictionaryUI = initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions });
   const dictionaryPhoto = initializeDictionaryPhoto({ store, requestSheets, requireConfiguration, fetchPhotoWords });
+  const dictionaryCounts = document.querySelectorAll('[data-dictionary-record-count]');
   const refreshHskStats = initializeHskStats(store.words, embeddedHskReference);
 
   function refreshDictionaryViews(focusWord) {
+    const countText = 'Записей в словаре — ' + store.words.length;
+    for (const element of dictionaryCounts) {
+      if (element.textContent !== countText) element.textContent = countText;
+    }
     dictionaryPhoto.updateDuplicates();
     dictionaryUI.refresh(focusWord);
     refreshHskStats();

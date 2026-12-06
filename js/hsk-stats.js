@@ -101,7 +101,6 @@ function initializeHskStats(words, embeddedReference) {
   const summary = document.getElementById('hsk-summary');
   const levels = document.getElementById('hsk-levels');
   const status = document.getElementById('hsk-status');
-  const total = document.getElementById('hsk-total');
   const outside = document.getElementById('hsk-outside');
   const review = document.getElementById('hsk-review');
   let count;
@@ -109,7 +108,6 @@ function initializeHskStats(words, embeddedReference) {
   function refresh() {
     if (!count) return;
     const stats = count(words);
-    total.textContent = stats.total;
     levels.replaceChildren(...stats.levels.map(makeLevelRow));
     outside.textContent = stats.outside;
     review.textContent = 'Требуют уточнения — ' + stats.needsReview;
