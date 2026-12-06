@@ -125,6 +125,54 @@
 .hsk-progress::-webkit-progress-value { background: var(--hsk-progress-fill); }
 .hsk-progress::-moz-progress-bar { background: var(--hsk-progress-fill); }
 .hsk-summary-other { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 2px; }
+.hsk-review-button {
+  padding: 0;
+  border: 0;
+  color: #155e9b;
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.hsk-dialog {
+  box-sizing: border-box;
+  width: min(94vw, 600px);
+  max-height: 85dvh;
+  padding: 18px;
+  border: 1px solid #cbd9e5;
+  border-radius: 12px;
+  color: #1d2b37;
+  background: #fff;
+}
+.hsk-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.hsk-dialog-header, .hsk-word-title, .hsk-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.hsk-dialog-header { justify-content: space-between; }
+.hsk-dialog-header h2 { margin: 0; font-size: 1.15rem; }
+.hsk-word {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #dce5ed;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.hsk-word-title { margin: 0 0 5px; font-size: 1rem; }
+.hsk-word-char { font-size: 1.35rem; }
+.hsk-choice-list { padding: 0; border: 0; margin: 8px 0; min-width: 0; }
+.hsk-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  cursor: pointer;
+}
+.hsk-choice input { flex: 0 0 auto; }
+.hsk-choice-actions { margin-top: 8px; }
+.dict-word-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 4px; }
 @media (max-width: 480px) {
   .hsk-stats { padding-block: 8px; }
   .hsk-levels { gap: 3px; margin-block: 5px; }

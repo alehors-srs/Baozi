@@ -103,10 +103,12 @@ function createSheetsApi(config) {
           return;
         }
         const updating = action === 'updateWord';
-        const validStatus = updating ? result.status === 'updated' : ['added', 'duplicate'].includes(result.status);
+        const binding = action === 'setHskBinding';
+        const validStatus = binding ? result.status === 'hskBindingUpdated'
+          : updating ? result.status === 'updated' : ['added', 'duplicate'].includes(result.status);
         if (!validStatus || !validDictionaryWord(result.word) ||
             !(updating ? Object.keys(word).every(key => result.word[key] === word[key])
-              : isExactWordMatch(result.word, word))) {
+              : isExactWordMatch(result.word, word) && (!binding || result.word.hskEntryId === word.hskEntryId))) {
           fail(new Error('Получен некорректный ответ сервера. Проверьте таблицу перед повторной отправкой.'));
           return;
         }
@@ -116,7 +118,9 @@ function createSheetsApi(config) {
       };
       window.addEventListener('message', onMessage);
       timer = setTimeout(() => fail(new Error(
-        action === 'updateWord'
+        action === 'setHskBinding'
+          ? 'Подтверждение привязки не получено. Повторите попытку.'
+          : action === 'updateWord'
           ? 'Подтверждение не получено. Проверьте, сохранились ли изменения в таблице.'
           : 'Подтверждение не получено. Запись могла сохраниться — проверьте таблицу или повторите отправку: дубль будет проверен.'
       )), 45000);

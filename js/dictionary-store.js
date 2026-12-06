@@ -140,14 +140,28 @@ function createDictionaryStore({ config, dictionary, requestSheets, onChange }) 
     return storeConfirmedDictionary();
   }
 
+  async function saveHskBinding(originalWord, hskEntryId) {
+    if (mutation !== null) throw new Error('Дождитесь завершения записи в словарь и повторите попытку.');
+    beginMutation('edit');
+    try {
+      const { char, pinyin, translation } = originalWord;
+      const result = await requestSheets('setHskBinding', { char, pinyin, translation, hskEntryId }, originalWord);
+      replaceConfirmedSharedWord(originalWord, result.word);
+      rebuildWorkingDictionary(result.word);
+    } finally {
+      finishMutation();
+    }
+  }
+
   return {
     words: dictionary,
     snapshot: () => dictionary.map(({ char, pinyin, translation }) => ({ char, pinyin, translation })),
     sharedEntries: () => new Set(sharedDictionaryWords),
+    isSharedEntry: word => sharedDictionaryWords.includes(word),
     isAdding: () => mutation === 'add',
     isEditing: () => mutation === 'edit',
     beginMutation, finishMutation, initialize, rebuildWorkingDictionary, replaceConfirmedSharedWord,
-    rememberConfirmedSharedWord, rememberConfirmedSharedWords
+    rememberConfirmedSharedWord, rememberConfirmedSharedWords, saveHskBinding
   };
 }
 
