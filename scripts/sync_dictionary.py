@@ -19,6 +19,7 @@ SOURCES = (
 )
 CONFIG_PATH = Path(__file__).resolve().parents[1] / 'site-config.js'
 FIELDS = ('char', 'pinyin', 'translation')
+HSK_FIELD = 'hskEntryId'
 MAX_BYTES = 5 * 1024 * 1024
 INVISIBLE = str.maketrans('', '', '\u200b\u200c\u200d\u2060\ufeff\u00ad')
 
@@ -73,15 +74,19 @@ def parse_csv(text, sheet):
     if header is None:
         raise ValueError(f'{sheet}: empty CSV')
     header = [cell.strip().lstrip('\ufeff') for cell in header]
-    if len(header) != 3 or set(header) != set(FIELDS):
+    has_binding = sheet == 'words' and len(header) == 4 and header[-1] == HSK_FIELD
+    word_headers = header[:3] if has_binding else header
+    if len(word_headers) != 3 or set(word_headers) != set(FIELDS):
         raise ValueError(f'{sheet}: expected headers char,pinyin,translation; got {header!r}')
     records, seen = [], set()
     for row in reader:
         line = reader.line_num
         if not any(cell.strip() for cell in row):
             continue
+        if has_binding and len(row) == len(FIELDS):
+            row.append('')
         if len(row) != len(header):
-            raise ValueError(f'{sheet}: CSV line {line}: expected 3 cells, got {len(row)}')
+            raise ValueError(f'{sheet}: CSV line {line}: expected {len(header)} cells, got {len(row)}')
         source = dict(zip(header, (cell.strip() for cell in row)))
         for field in FIELDS:
             cleaned = source[field].translate(INVISIBLE).strip()
@@ -97,6 +102,8 @@ def parse_csv(text, sheet):
             print(f'WARNING: {sheet}: CSV line {line}: exact duplicate omitted', file=sys.stderr)
             continue
         seen.add(key)
+        if has_binding and source[HSK_FIELD]:
+            record[HSK_FIELD] = source[HSK_FIELD]
         records.append(record)
     if not records:
         raise ValueError(f'{sheet}: no complete records; refusing to erase dictionary')

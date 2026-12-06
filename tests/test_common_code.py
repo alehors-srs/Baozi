@@ -70,7 +70,7 @@ class CommonCodeTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, path)
-            for folder in ('images', 'fonts', 'scripts'):
+            for folder in ('images', 'fonts', 'scripts', 'apps-script'):
                 (root / folder).mkdir()
                 (root / folder / 'sample').write_text('sample')
             first, second = Path(temp) / 'first', Path(temp) / 'second'
@@ -78,6 +78,7 @@ class CommonCodeTests(unittest.TestCase):
             self.assertIn('?v=' + version, (first / 'index.html').read_text(encoding='utf-8'))
             self.assertNotIn('__SITE_BUILD__', (first / 'sw.js').read_text(encoding='utf-8'))
             self.assertFalse((first / 'scripts').exists())
+            self.assertFalse((first / 'apps-script').exists())
             (root / 'site-config.js').write_text('different site')
             second_version = prepare.prepare(root, second)
             self.assertNotEqual(version, second_version)

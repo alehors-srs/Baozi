@@ -24,6 +24,21 @@ class DictionarySyncTests(unittest.TestCase):
         with self.assertRaises(ValueError), contextlib.redirect_stderr(io.StringIO()):
             sync.parse_csv('char,pinyin,translation\n\u200b,nǐ,ты\n', 'words')
 
+    def test_optional_hsk_binding_round_trips_for_words_only(self):
+        data = ('pinyin,char,translation,hskEntryId\n'
+                'huā,花,цветок,hsk2-花-huā-2\n'
+                'huā,花,тратить,\n'
+                'huì,会,уметь\n')
+        records = sync.parse_csv(data, 'words')
+        self.assertEqual(records[0]['hskEntryId'], 'hsk2-花-huā-2')
+        self.assertNotIn('hskEntryId', records[1])
+        self.assertNotIn('hskEntryId', records[2])
+        self.assertIn('"hskEntryId": "hsk2-花-huā-2"', sync.generate('dictionary', records))
+        with self.assertRaises(ValueError):
+            sync.parse_csv(data, 'names')
+        with self.assertRaises(ValueError):
+            sync.parse_csv('char,hskEntryId,pinyin,translation\n花,,huā,цветок\n', 'words')
+
     def test_invalid_data_rejected(self):
         for data in ('', 'char,pinyin,translation\n',
                      'char,pinyin,translation\n你,nǐ,\n',

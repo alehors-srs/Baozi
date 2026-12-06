@@ -157,7 +157,10 @@ const status = {
   'hsk-levels': new Element(),
   'hsk-status': new Element(),
   'hsk-outside': new Element(),
-  'hsk-review': new Element()
+  'hsk-review': new EventTarget(),
+  'hsk-dialog': Object.assign(new EventTarget(), { open: false, querySelector: () => new Element() }),
+  'hsk-dialog-title': new Element(),
+  'hsk-dialog-words': new Element()
 };
 const document = new EventTarget();
 document.getElementById = id => status[id];
@@ -270,7 +273,8 @@ const words = [
   { char: '带背光', pinyin: 'dài bèiguāng' },
   { char: '带背光', pinyin: 'dai4 bei4 guang1' }
 ];
-assert.deepEqual(countFixture(words), {
+const { review, ...stats } = countFixture(words);
+assert.deepEqual(stats, {
   total: 10,
   levels: [
     { level: 1, learned: 1, total: 1 },
@@ -279,13 +283,44 @@ assert.deepEqual(countFixture(words), {
     { level: 4, learned: 2, total: 4 }
   ],
   outside: 1,
-  needsReview: 4
+  needsReview: 5
 });
+assert.deepEqual(review.find(({ word }) => word.pinyin === 'xing4').readings, ['xíng', 'háng']);
+assert.equal(review.find(({ word }) => word.pinyin === 'xing4').candidates.length, 0);
 assert.equal(countFixture([{ char: '皮袄', pinyin: 'pi2ao3' }]).levels[3].learned, 1);
 assert.equal(countFixture([{ char: '皮袄', pinyin: 'piao3' }]).needsReview, 1);
 assert.equal(count([{ char: '爸爸', pinyin: 'ba4ba0' }, { char: '爸爸', pinyin: 'ba4 ba5' }]).levels[0].learned, 1);
 assert.equal(count([{ char: '谁', pinyin: 'shei2' }, { char: '谁', pinyin: 'shui2' }]).total, 1);
 assert.equal(count([{ char: '熟', pinyin: 'shóu' }]).levels[3].learned, 1);
+
+const meeting = { char: '会', pinyin: 'hui4', translation: 'собрание' };
+const ability = { ...meeting, pinyin: 'huì', translation: 'уметь' };
+const spending = { char: '花', pinyin: 'huā', translation: 'тратить' };
+const flower = { ...spending, translation: 'цветок' };
+assert.deepEqual(count.match(meeting).candidates.map(entry => entry.level), [1, 3]);
+assert.deepEqual(count.match(spending).candidates.map(entry => entry.level), [2, 2]);
+assert.match(count.match(spending).candidates[0].hintRu, /Тратить/);
+assert.match(count.match(spending).candidates[1].hintRu, /Цветок/);
+assert.deepEqual(count([meeting, ability]).review.map(entry => entry.word), [meeting, ability]);
+assert.equal(count([{ ...meeting, hskEntryId: 'hsk2-花-huā' }]).needsReview, 1);
+const bound = [
+  { ...meeting, hskEntryId: 'hsk3-会-huì' },
+  { ...ability, hskEntryId: 'hsk1-会-huì' },
+  { ...spending, hskEntryId: 'hsk2-花-huā' },
+  { ...flower, hskEntryId: 'hsk2-花-huā-2' },
+  { ...flower, translation: 'цветы', hskEntryId: 'hsk2-花-huā-2' }
+];
+assert.deepEqual(count(bound).levels.map(level => level.learned), [1, 2, 1, 0]);
+assert.equal(count(bound).needsReview, 0);
+assert.equal(count([{ ...bound[0], hskEntryId: '' }]).needsReview, 1);
+
+const alias = { char: '銀行', pinyin: 'yin2hang2' };
+const duplicateRefs = createHskCounter([
+  ...fixture.slice(1),
+  { ...fixture[0], variants: [{ char: '銀行' }, alias] },
+  { ...alias, id: 'foreign-bank', level: 2 }
+]);
+assert.deepEqual(duplicateRefs.match(alias).candidates.map(entry => entry.id), ['bank', 'foreign-bank']);
 """, build_file_app.HSK_REFERENCE)
 
     def test_sheets_transport_validates_responses_and_cleans_up(self):
@@ -355,8 +390,22 @@ assert(post.form.removed && post.frame.removed);
 const read = requestSheets('getDictionary');
 post = posts.at(-1);
 assert.deepEqual(post.payload, { action: 'getDictionary', requestId: post.payload.requestId });
-reply(post, { status: 'dictionary', version: 'a'.repeat(64), words: [sample] });
-assert.deepEqual((await read).words, [sample]);
+const bound = { ...changed, hskEntryId: 'hsk1-你-nǐ' };
+reply(post, { status: 'dictionary', version: 'a'.repeat(64), words: [sample, bound] });
+assert.deepEqual((await read).words, [sample, bound]);
+
+const binding = requestSheets('setHskBinding', bound, changed);
+post = posts.at(-1);
+assert.deepEqual(post.payload, {
+  action: 'setHskBinding', requestId: post.payload.requestId, word: bound, originalWord: changed
+});
+reply(post, { status: 'hskBindingUpdated', word: bound });
+assert.deepEqual((await binding).word, bound);
+
+const reset = requestSheets('setHskBinding', { ...bound, hskEntryId: '' }, bound);
+post = posts.at(-1);
+reply(post, { status: 'hskBindingUpdated', word: bound });
+await assert.rejects(reset, /некорректный/);
 
 const timeout = sendWordToSheets(sample);
 post = posts.at(-1);

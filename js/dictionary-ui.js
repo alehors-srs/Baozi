@@ -1,7 +1,7 @@
 import { cleanWordField, isExactWordMatch, makeElement, normalize, normalizePinyin, normalizeWordField, normalizeWordPinyin, uniqueDictionaryWords, validDictionaryWord } from './utils.js';
 import { makeSpeakButton } from './speech.js';
 
-function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions }) {
+function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions, openHskBinding }) {
   const dictionary = store.words;
 
   function searchDictionary(query) {
@@ -53,7 +53,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   const dictEditStatus = document.getElementById('dict-edit-status');
   let wordEditor = null;
 
-  function renderDictResults(results, focusWord) {
+  function renderDictResults(results, focusWord, edit = false) {
     if (wordEditor) return;
     const container = document.getElementById('dict-results');
     if (results.length === 0) {
@@ -64,6 +64,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     container.innerHTML = '';
     const sharedWords = store.sharedEntries();
     let focusButton;
+    let editCard;
     results.forEach(item => {
       const div = document.createElement('div');
       div.className = 'dict-item';
@@ -84,12 +85,27 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
         editButton.title = 'Редактировать слово';
         editButton.setAttribute('aria-label', 'Редактировать слово ' + item.char);
         editButton.addEventListener('click', () => openWordEditor(div, item));
-        div.append(editButton);
-        if (focusWord && isExactWordMatch(item, focusWord)) focusButton = editButton;
+        const actions = makeElement('div', 'dict-word-actions');
+        actions.append(editButton);
+        if (item.hskEntryId) {
+          const bindingButton = makeElement('button', 'dict-edit-btn', '↔');
+          bindingButton.type = 'button';
+          bindingButton.title = 'Изменить привязку HSK';
+          bindingButton.setAttribute('aria-label', 'Изменить привязку HSK для ' + item.char);
+          bindingButton.setAttribute('aria-haspopup', 'dialog');
+          bindingButton.addEventListener('click', () => openHskBinding(item));
+          actions.append(bindingButton);
+        }
+        div.append(actions);
+        if (focusWord && isExactWordMatch(item, focusWord)) {
+          focusButton = editButton;
+          editCard = { card: div, item };
+        }
       }
       container.appendChild(div);
     });
-    if (focusWord) (focusButton || dictSearch).focus({ preventScroll: true });
+    if (edit && editCard) openWordEditor(editCard.card, editCard.item, 'pinyin');
+    else if (focusWord) (focusButton || dictSearch).focus({ preventScroll: true });
   }
 
   dictSearch.addEventListener('input', (e) => {
@@ -97,7 +113,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     renderDictResults(results);
   });
 
-  function openWordEditor(card, originalWord) {
+  function openWordEditor(card, originalWord, focusField = 'char') {
     if (wordEditor) return;
     const editor = { saving: false };
     wordEditor = editor;
@@ -134,7 +150,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     actions.append(save, cancel);
     form.append(actions, status);
     card.replaceChildren(form);
-    inputs.char.focus({ preventScroll: true });
+    inputs[focusField].focus({ preventScroll: true });
 
     const close = () => {
       wordEditor = null;
@@ -379,7 +395,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
 
   async function confirmAddWord() {
     if (store.isAdding() || lookupController) return;
-    if (wordEditor?.saving) {
+    if (store.isEditing()) {
       addStatus.textContent = 'Дождитесь завершения редактирования слова и повторите добавление.';
       addStatus.className = 'add-status error';
       return;
@@ -440,6 +456,12 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
 
   return {
     renderInitial: () => renderDictResults(dictionary),
+    editWord(word) {
+      document.querySelector('[data-tab="tab6"]').click();
+      if (wordEditor) return;
+      dictSearch.value = word.char;
+      renderDictResults(searchDictionary(word.char), word, true);
+    },
     refresh(focusWord) {
       updateAddWordMatches();
       renderDictResults(searchDictionary(dictSearch.value), focusWord);

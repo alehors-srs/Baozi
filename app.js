@@ -27,10 +27,17 @@ function initializeApp(embeddedHskReference) {
   window.TrainerDictionary = Object.freeze({ snapshot: store.snapshot });
 
   initializeNavigation(initializeWordPractice(store.words));
-  const dictionaryUI = initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions });
+  const dictionaryUI = initializeDictionaryUI({
+    store, requestSheets, sendWordToSheets, fetchWordOptions,
+    openHskBinding: word => refreshHskStats.openBinding(word)
+  });
   const dictionaryPhoto = initializeDictionaryPhoto({ store, requestSheets, requireConfiguration, fetchPhotoWords });
   const dictionaryCounts = document.querySelectorAll('[data-dictionary-record-count]');
-  const refreshHskStats = initializeHskStats(store.words, embeddedHskReference);
+  const refreshHskStats = initializeHskStats(store.words, embeddedHskReference, {
+    canEdit: store.isSharedEntry,
+    editWord: dictionaryUI.editWord,
+    saveBinding: store.saveHskBinding
+  });
 
   function refreshDictionaryViews(focusWord) {
     const countText = 'Записей в словаре — ' + store.words.length;

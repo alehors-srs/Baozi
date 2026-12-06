@@ -89,6 +89,7 @@ function makeElement(tag, className, text) {
 
 function validDictionaryWord(word) {
   return !!word && typeof word === 'object' && !Array.isArray(word) &&
+    (word.hskEntryId === undefined || typeof word.hskEntryId === 'string') &&
     ['char', 'pinyin', 'translation'].every(field =>
       typeof word[field] === 'string' && normalizeWordField(word[field]).length > 0);
 }

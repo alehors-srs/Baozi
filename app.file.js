@@ -246,6 +246,7 @@ function makeElement(tag, className, text) {
 
 function validDictionaryWord(word) {
   return !!word && typeof word === 'object' && !Array.isArray(word) &&
+    (word.hskEntryId === undefined || typeof word.hskEntryId === 'string') &&
     ['char', 'pinyin', 'translation'].every(field =>
       typeof word[field] === 'string' && normalizeWordField(word[field]).length > 0);
 }
@@ -1535,14 +1536,28 @@ function createDictionaryStore({ config, dictionary, requestSheets, onChange }) 
     return storeConfirmedDictionary();
   }
 
+  async function saveHskBinding(originalWord, hskEntryId) {
+    if (mutation !== null) throw new Error('Дождитесь завершения записи в словарь и повторите попытку.');
+    beginMutation('edit');
+    try {
+      const { char, pinyin, translation } = originalWord;
+      const result = await requestSheets('setHskBinding', { char, pinyin, translation, hskEntryId }, originalWord);
+      replaceConfirmedSharedWord(originalWord, result.word);
+      rebuildWorkingDictionary(result.word);
+    } finally {
+      finishMutation();
+    }
+  }
+
   return {
     words: dictionary,
     snapshot: () => dictionary.map(({ char, pinyin, translation }) => ({ char, pinyin, translation })),
     sharedEntries: () => new Set(sharedDictionaryWords),
+    isSharedEntry: word => sharedDictionaryWords.includes(word),
     isAdding: () => mutation === 'add',
     isEditing: () => mutation === 'edit',
     beginMutation, finishMutation, initialize, rebuildWorkingDictionary, replaceConfirmedSharedWord,
-    rememberConfirmedSharedWord, rememberConfirmedSharedWords
+    rememberConfirmedSharedWord, rememberConfirmedSharedWords, saveHskBinding
   };
 }
 
@@ -1655,10 +1670,12 @@ function createSheetsApi(config) {
           return;
         }
         const updating = action === 'updateWord';
-        const validStatus = updating ? result.status === 'updated' : ['added', 'duplicate'].includes(result.status);
+        const binding = action === 'setHskBinding';
+        const validStatus = binding ? result.status === 'hskBindingUpdated'
+          : updating ? result.status === 'updated' : ['added', 'duplicate'].includes(result.status);
         if (!validStatus || !validDictionaryWord(result.word) ||
             !(updating ? Object.keys(word).every(key => result.word[key] === word[key])
-              : isExactWordMatch(result.word, word))) {
+              : isExactWordMatch(result.word, word) && (!binding || result.word.hskEntryId === word.hskEntryId))) {
           fail(new Error('Получен некорректный ответ сервера. Проверьте таблицу перед повторной отправкой.'));
           return;
         }
@@ -1668,7 +1685,9 @@ function createSheetsApi(config) {
       };
       window.addEventListener('message', onMessage);
       timer = setTimeout(() => fail(new Error(
-        action === 'updateWord'
+        action === 'setHskBinding'
+          ? 'Подтверждение привязки не получено. Повторите попытку.'
+          : action === 'updateWord'
           ? 'Подтверждение не получено. Проверьте, сохранились ли изменения в таблице.'
           : 'Подтверждение не получено. Запись могла сохраниться — проверьте таблицу или повторите отправку: дубль будет проверен.'
       )), 45000);
@@ -1689,7 +1708,7 @@ function createSheetsApi(config) {
     const { cleanWordField, isExactWordMatch, makeElement, normalize, normalizePinyin, normalizeWordField, normalizeWordPinyin, uniqueDictionaryWords, validDictionaryWord } = modules["js/utils.js"];
     const { makeSpeakButton } = modules["js/speech.js"];
 
-function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions }) {
+function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions, openHskBinding }) {
   const dictionary = store.words;
 
   function searchDictionary(query) {
@@ -1741,7 +1760,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   const dictEditStatus = document.getElementById('dict-edit-status');
   let wordEditor = null;
 
-  function renderDictResults(results, focusWord) {
+  function renderDictResults(results, focusWord, edit = false) {
     if (wordEditor) return;
     const container = document.getElementById('dict-results');
     if (results.length === 0) {
@@ -1752,6 +1771,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     container.innerHTML = '';
     const sharedWords = store.sharedEntries();
     let focusButton;
+    let editCard;
     results.forEach(item => {
       const div = document.createElement('div');
       div.className = 'dict-item';
@@ -1772,12 +1792,27 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
         editButton.title = 'Редактировать слово';
         editButton.setAttribute('aria-label', 'Редактировать слово ' + item.char);
         editButton.addEventListener('click', () => openWordEditor(div, item));
-        div.append(editButton);
-        if (focusWord && isExactWordMatch(item, focusWord)) focusButton = editButton;
+        const actions = makeElement('div', 'dict-word-actions');
+        actions.append(editButton);
+        if (item.hskEntryId) {
+          const bindingButton = makeElement('button', 'dict-edit-btn', '↔');
+          bindingButton.type = 'button';
+          bindingButton.title = 'Изменить привязку HSK';
+          bindingButton.setAttribute('aria-label', 'Изменить привязку HSK для ' + item.char);
+          bindingButton.setAttribute('aria-haspopup', 'dialog');
+          bindingButton.addEventListener('click', () => openHskBinding(item));
+          actions.append(bindingButton);
+        }
+        div.append(actions);
+        if (focusWord && isExactWordMatch(item, focusWord)) {
+          focusButton = editButton;
+          editCard = { card: div, item };
+        }
       }
       container.appendChild(div);
     });
-    if (focusWord) (focusButton || dictSearch).focus({ preventScroll: true });
+    if (edit && editCard) openWordEditor(editCard.card, editCard.item, 'pinyin');
+    else if (focusWord) (focusButton || dictSearch).focus({ preventScroll: true });
   }
 
   dictSearch.addEventListener('input', (e) => {
@@ -1785,7 +1820,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     renderDictResults(results);
   });
 
-  function openWordEditor(card, originalWord) {
+  function openWordEditor(card, originalWord, focusField = 'char') {
     if (wordEditor) return;
     const editor = { saving: false };
     wordEditor = editor;
@@ -1822,7 +1857,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     actions.append(save, cancel);
     form.append(actions, status);
     card.replaceChildren(form);
-    inputs.char.focus({ preventScroll: true });
+    inputs[focusField].focus({ preventScroll: true });
 
     const close = () => {
       wordEditor = null;
@@ -2067,7 +2102,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
 
   async function confirmAddWord() {
     if (store.isAdding() || lookupController) return;
-    if (wordEditor?.saving) {
+    if (store.isEditing()) {
       addStatus.textContent = 'Дождитесь завершения редактирования слова и повторите добавление.';
       addStatus.className = 'add-status error';
       return;
@@ -2128,6 +2163,12 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
 
   return {
     renderInitial: () => renderDictResults(dictionary),
+    editWord(word) {
+      document.querySelector('[data-tab="tab6"]').click();
+      if (wordEditor) return;
+      dictSearch.value = word.char;
+      renderDictResults(searchDictionary(word.char), word, true);
+    },
     refresh(focusWord) {
       updateAddWordMatches();
       renderDictResults(searchDictionary(dictSearch.value), focusWord);
@@ -2439,7 +2480,7 @@ function normalizeHskPinyin(value) {
 function createHskCounter(reference) {
   const totals = new Map(LEVELS.map(level => [level, 0]));
   const byPair = new Map();
-  const spellings = new Set();
+  const readingsBySpelling = new Map();
   const ids = new Set();
   for (const entry of reference) {
     const { id, level, char, pinyin, variants = [] } = entry;
@@ -2451,37 +2492,53 @@ function createHskCounter(reference) {
       const reading = normalizeHskPinyin(variant.pinyin ?? pinyin);
       if (!spelling || !reading) throw new Error('В позиции HSK нет написания или чтения');
       const key = JSON.stringify([spelling, reading]);
-      spellings.add(spelling);
-      if (!byPair.has(key)) byPair.set(key, entry);
-      else if (byPair.get(key) !== entry) byPair.set(key, null);
+      if (!readingsBySpelling.has(spelling)) readingsBySpelling.set(spelling, new Map());
+      const readings = readingsBySpelling.get(spelling);
+      if (!readings.has(reading)) readings.set(reading, variant.pinyin ?? pinyin);
+      if (!byPair.has(key)) byPair.set(key, new Map());
+      byPair.get(key).set(id, entry);
     }
   }
   if ([...totals.values()].includes(0)) throw new Error('В справочнике отсутствует уровень HSK');
 
-  return words => {
+  function match(word) {
+    const spelling = normalizeWordField(word.char);
+    const key = JSON.stringify([spelling, normalizeHskPinyin(word.pinyin)]);
+    const candidates = byPair.get(key);
+    return {
+      key,
+      entry: candidates?.size === 1 ? candidates.values().next().value : candidates?.get(word.hskEntryId),
+      candidates: [...(candidates?.values() ?? [])],
+      readings: [...(readingsBySpelling.get(spelling)?.values() ?? [])]
+    };
+  }
+
+  function count(words) {
     const learnedIds = new Set();
     const learnedByLevel = new Map(LEVELS.map(level => [level, 0]));
     const outside = new Set();
-    const needsReview = new Set();
+    const review = [];
+    const reviewPairs = new Set();
     for (const word of words) {
-      const spelling = normalizeWordField(word.char);
-      const key = JSON.stringify([spelling, normalizeHskPinyin(word.pinyin)]);
-      const entry = byPair.get(key);
+      const { key, entry, candidates, readings } = match(word);
       if (entry) {
         if (learnedIds.has(entry.id)) continue;
         learnedIds.add(entry.id);
         learnedByLevel.set(entry.level, learnedByLevel.get(entry.level) + 1);
-      } else {
-        (spellings.has(spelling) ? needsReview : outside).add(key);
-      }
+      } else if (readings.length) {
+        review.push({ word, candidates, readings });
+        reviewPairs.add(key);
+      } else outside.add(key);
     }
     return {
-      total: learnedIds.size + outside.size + needsReview.size,
+      total: learnedIds.size + outside.size + reviewPairs.size,
       levels: LEVELS.map(level => ({ level, learned: learnedByLevel.get(level), total: totals.get(level) })),
       outside: outside.size,
-      needsReview: needsReview.size
+      needsReview: review.length,
+      review
     };
-  };
+  }
+  return Object.assign(count, { match });
 }
 
 function makeLevelRow({ level, learned, total }) {
@@ -2506,7 +2563,7 @@ async function loadHskReference(url) {
   return response.json();
 }
 
-function initializeHskStats(words, embeddedReference) {
+function initializeHskStats(words, embeddedReference, actions) {
   const section = document.getElementById('hsk-stats');
   const summary = document.getElementById('hsk-summary');
   const levels = document.getElementById('hsk-levels');
@@ -2514,6 +2571,7 @@ function initializeHskStats(words, embeddedReference) {
   const outside = document.getElementById('hsk-outside');
   const review = document.getElementById('hsk-review');
   let count;
+  const chooser = actions && initializeHskChooser(review, actions, word => count?.match(word));
 
   function refresh() {
     if (!count) return;
@@ -2522,6 +2580,7 @@ function initializeHskStats(words, embeddedReference) {
     outside.textContent = stats.outside;
     review.textContent = 'Требуют уточнения — ' + stats.needsReview;
     review.hidden = stats.needsReview === 0;
+    chooser?.refresh(stats.review);
   }
 
   Promise.resolve(embeddedReference ?? loadHskReference(section.dataset.reference))
@@ -2536,7 +2595,174 @@ function initializeHskStats(words, embeddedReference) {
       status.textContent = 'Статистика HSK недоступна.';
     });
 
-  return refresh;
+  return Object.assign(refresh, { openBinding: chooser?.openBinding });
+}
+
+function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, match) {
+  const dialog = document.getElementById('hsk-dialog');
+  const title = document.getElementById('hsk-dialog-title');
+  const list = document.getElementById('hsk-dialog-words');
+  const closeButton = dialog.querySelector('button');
+  const cards = new Map();
+  const failedCards = new Map();
+  let review = [];
+  let editing = null;
+  let saving = false;
+  let nextGroup = 0;
+
+  function wordKey(word) {
+    return JSON.stringify([word.char, word.pinyin, word.translation]);
+  }
+
+  function makeCard({ word, candidates, readings }) {
+    const card = makeElement('article', 'hsk-word');
+    const heading = makeElement('h3', 'hsk-word-title');
+    const char = makeElement('span', 'hsk-word-char', word.char);
+    char.lang = 'zh-Hans';
+    heading.append(char, makeElement('span', '', word.pinyin));
+    card.append(heading, makeElement('div', '', word.translation));
+    const shared = canEdit(word);
+    if (!candidates.length && readings.length) {
+      card.append(makeElement('p', '', 'Проверьте пиньинь. Чтения HSK — ' + readings.join(', ')));
+      if (shared) {
+        const edit = makeElement('button', 'add-confirm-btn', 'Редактировать слово');
+        edit.type = 'button';
+        edit.addEventListener('click', () => {
+          dialog.close();
+          editWord(word);
+        });
+        card.append(edit);
+      }
+    }
+
+    const form = makeElement('form', '');
+    const controls = makeElement('div', 'hsk-choice-actions');
+    const status = makeElement('div', 'add-status');
+    status.setAttribute('role', 'status');
+    if (candidates.length) {
+      const options = makeElement('fieldset', 'hsk-choice-list');
+      options.append(makeElement('legend', '', 'Позиция HSK'));
+      const group = 'hsk-entry-' + ++nextGroup;
+      for (const [index, entry] of candidates.entries()) {
+        const label = makeElement('label', 'hsk-choice');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = group;
+        radio.value = entry.id;
+        radio.checked = entry.id === word.hskEntryId;
+        radio.disabled = !shared;
+        const fallback = candidates.some(other => other !== entry && other.level === entry.level)
+          ? ' · позиция ' + (index + 1)
+          : '';
+        label.append(radio, makeElement('span', '', 'HSK ' + entry.level + (entry.hintRu ? ' · ' + entry.hintRu : fallback)));
+        options.append(label);
+      }
+      form.append(options);
+      if (shared) {
+        const save = makeElement('button', 'add-confirm-btn', 'Сохранить');
+        save.type = 'submit';
+        save.disabled = !word.hskEntryId || !candidates.some(entry => entry.id === word.hskEntryId);
+        form.addEventListener('change', () => { save.disabled = false; });
+        form.addEventListener('submit', event => {
+          event.preventDefault();
+          const selected = options.querySelector('input:checked');
+          if (selected) void submitBinding(word, selected.value, card, status);
+        });
+        controls.append(save);
+      }
+    }
+    if (shared && editing && word.hskEntryId) {
+      const reset = makeElement('button', 'add-cancel-btn', 'Сбросить привязку');
+      reset.type = 'button';
+      reset.addEventListener('click', () => { void submitBinding(word, '', card, status); });
+      controls.append(reset);
+    }
+    if (!shared) status.textContent = 'Для изменения добавьте запись в общий словарь.';
+    form.append(controls, status);
+    card.append(form);
+    return card;
+  }
+
+  function render() {
+    if (!dialog.open || saving) return;
+    const items = editing ? [editing] : review;
+    const remaining = new Set();
+    const visibleWords = new Set();
+    const next = items.map(item => {
+      const { word } = item;
+      const identity = wordKey(word);
+      visibleWords.add(identity);
+      if (failedCards.has(identity)) return failedCards.get(identity);
+      const key = JSON.stringify([identity, word.hskEntryId ?? '', canEdit(word)]);
+      remaining.add(key);
+      if (!cards.has(key)) cards.set(key, makeCard(item));
+      return cards.get(key);
+    });
+    for (const [identity, card] of failedCards) {
+      if (!visibleWords.has(identity)) next.push(card);
+    }
+    for (const key of cards.keys()) {
+      if (!remaining.has(key)) cards.delete(key);
+    }
+    if (!next.length) {
+      if (!list.firstChild || list.firstChild.tagName !== 'P') {
+        list.replaceChildren(makeElement('p', '', 'Все записи уточнены.'));
+      }
+    } else if (next.length !== list.children.length || next.some((card, index) => list.children[index] !== card)) {
+      list.replaceChildren(...next);
+    }
+  }
+
+  async function submitBinding(word, id, card, status) {
+    if (saving) return;
+    saving = true;
+    const controls = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
+    controls.forEach(control => { control.disabled = true; });
+    status.className = 'add-status loading';
+    status.textContent = 'Сохраняю в Google Sheets…';
+    let confirmed = false;
+    try {
+      await saveBinding(word, id);
+      failedCards.delete(wordKey(word));
+      confirmed = true;
+    } catch (error) {
+      failedCards.set(wordKey(word), card);
+      status.className = 'add-status error';
+      status.textContent = error.message || 'Не удалось сохранить привязку. Повторите попытку.';
+    } finally {
+      saving = false;
+      controls.forEach(control => { control.disabled = false; });
+      if (confirmed && editing) dialog.close();
+      if (confirmed) {
+        render();
+        if (!card.isConnected && dialog.open) closeButton.focus();
+      }
+    }
+  }
+
+  function open(item) {
+    if (dialog.open) return;
+    editing = item;
+    cards.clear();
+    failedCards.clear();
+    list.replaceChildren();
+    title.textContent = item ? 'Изменить привязку HSK' : 'Требуют уточнения';
+    dialog.showModal();
+    render();
+  }
+
+  reviewButton.addEventListener('click', () => open(null));
+  dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  return {
+    refresh(items) {
+      review = items;
+      render();
+    },
+    openBinding(word) {
+      const candidates = match(word);
+      if (candidates) open({ word, ...candidates });
+    }
+  };
 }
 
     return { createHskCounter, initializeHskStats };
@@ -3129,10 +3355,17 @@ function initializeApp(embeddedHskReference) {
   window.TrainerDictionary = Object.freeze({ snapshot: store.snapshot });
 
   initializeNavigation(initializeWordPractice(store.words));
-  const dictionaryUI = initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions });
+  const dictionaryUI = initializeDictionaryUI({
+    store, requestSheets, sendWordToSheets, fetchWordOptions,
+    openHskBinding: word => refreshHskStats.openBinding(word)
+  });
   const dictionaryPhoto = initializeDictionaryPhoto({ store, requestSheets, requireConfiguration, fetchPhotoWords });
   const dictionaryCounts = document.querySelectorAll('[data-dictionary-record-count]');
-  const refreshHskStats = initializeHskStats(store.words, embeddedHskReference);
+  const refreshHskStats = initializeHskStats(store.words, embeddedHskReference, {
+    canEdit: store.isSharedEntry,
+    editWord: dictionaryUI.editWord,
+    saveBinding: store.saveHskBinding
+  });
 
   function refreshDictionaryViews(focusWord) {
     const countText = 'Записей в словаре — ' + store.words.length;
@@ -3202,7 +3435,7 @@ initializeApp([
   {"id":"hsk1-的-de","level":1,"char":"的","pinyin":"de"},
   {"id":"hsk1-第-dì","level":1,"char":"第","pinyin":"dì"},
   {"id":"hsk1-弟弟-dìdi","level":1,"char":"弟弟","pinyin":"dìdi"},
-  {"id":"hsk1-点-diǎn","level":1,"char":"点","pinyin":"diǎn"},
+  {"id":"hsk1-点-diǎn","level":1,"char":"点","pinyin":"diǎn","hintRu":"Час при назывании времени, точка"},
   {"id":"hsk1-店-diàn","level":1,"char":"店","pinyin":"diàn"},
   {"id":"hsk1-电话-diànhuà","level":1,"char":"电话","pinyin":"diànhuà"},
   {"id":"hsk1-电脑-diànnǎo","level":1,"char":"电脑","pinyin":"diànnǎo"},
@@ -3251,7 +3484,7 @@ initializeApp([
   {"id":"hsk1-很-hěn","level":1,"char":"很","pinyin":"hěn"},
   {"id":"hsk1-后-hòu","level":1,"char":"后","pinyin":"hòu"},
   {"id":"hsk1-回-huí","level":1,"char":"回","pinyin":"huí"},
-  {"id":"hsk1-会-huì","level":1,"char":"会","pinyin":"huì"},
+  {"id":"hsk1-会-huì","level":1,"char":"会","pinyin":"huì","hintRu":"Уметь, мочь. Также о вероятном событии"},
   {"id":"hsk1-火车-huǒchē","level":1,"char":"火车","pinyin":"huǒchē"},
   {"id":"hsk1-鸡蛋-jīdàn","level":1,"char":"鸡蛋","pinyin":"jīdàn"},
   {"id":"hsk1-几-jǐ","level":1,"char":"几","pinyin":"jǐ"},
@@ -3280,7 +3513,7 @@ initializeApp([
   {"id":"hsk1-了-le","level":1,"char":"了","pinyin":"le"},
   {"id":"hsk1-冷-lěng","level":1,"char":"冷","pinyin":"lěng"},
   {"id":"hsk1-里-lǐ","level":1,"char":"里","pinyin":"lǐ"},
-  {"id":"hsk1-两-liǎng","level":1,"char":"两","pinyin":"liǎng"},
+  {"id":"hsk1-两-liǎng","level":1,"char":"两","pinyin":"liǎng","hintRu":"Два перед счётным словом, оба"},
   {"id":"hsk1-零-líng","level":1,"char":"零","pinyin":"líng"},
   {"id":"hsk1-六-liù","level":1,"char":"六","pinyin":"liù"},
   {"id":"hsk1-妈妈-māma","level":1,"char":"妈妈","pinyin":"māma"},
@@ -3503,9 +3736,9 @@ initializeApp([
   {"id":"hsk2-但是-dànshì","level":2,"char":"但是","pinyin":"dànshì"},
   {"id":"hsk2-得-de","level":2,"char":"得","pinyin":"de"},
   {"id":"hsk2-地-de","level":2,"char":"地","pinyin":"de"},
-  {"id":"hsk2-等-děng","level":2,"char":"等","pinyin":"děng"},
+  {"id":"hsk2-等-děng","level":2,"char":"等","pinyin":"děng","hintRu":"Ждать, дожидаться"},
   {"id":"hsk2-地铁-dìtiě","level":2,"char":"地铁","pinyin":"dìtiě"},
-  {"id":"hsk2-点-diǎn","level":2,"char":"点","pinyin":"diǎn"},
+  {"id":"hsk2-点-diǎn","level":2,"char":"点","pinyin":"diǎn","hintRu":"Указывать, отмечать, заказывать блюда"},
   {"id":"hsk2-懂-dǒng","level":2,"char":"懂","pinyin":"dǒng"},
   {"id":"hsk2-动-dòng","level":2,"char":"动","pinyin":"dòng"},
   {"id":"hsk2-饭馆-fànguǎn","level":2,"char":"饭馆","pinyin":"fànguǎn"},
@@ -3519,15 +3752,15 @@ initializeApp([
   {"id":"hsk2-过-guò","level":2,"char":"过","pinyin":"guò"},
   {"id":"hsk2-过来-guòlái","level":2,"char":"过来","pinyin":"guòlái"},
   {"id":"hsk2-过年-guònián","level":2,"char":"过年","pinyin":"guònián"},
-  {"id":"hsk2-过去-guòqù","level":2,"char":"过去","pinyin":"guòqù"},
+  {"id":"hsk2-过去-guòqù","level":2,"char":"过去","pinyin":"guòqù","hintRu":"Проходить туда, двигаться от говорящего"},
   {"id":"hsk2-过-guo","level":2,"char":"过","pinyin":"guo"},
   {"id":"hsk2-还是-háishi","level":2,"char":"还是","pinyin":"háishi"},
   {"id":"hsk2-黑色-hēisè","level":2,"char":"黑色","pinyin":"hēisè"},
   {"id":"hsk2-红茶-hóngchá","level":2,"char":"红茶","pinyin":"hóngchá"},
   {"id":"hsk2-红色-hóngsè","level":2,"char":"红色","pinyin":"hóngsè"},
   {"id":"hsk2-后面-hòumiàn","level":2,"char":"后面","pinyin":"hòumiàn"},
-  {"id":"hsk2-花-huā","level":2,"char":"花","pinyin":"huā"},
-  {"id":"hsk2-花-huā-2","level":2,"char":"花","pinyin":"huā"},
+  {"id":"hsk2-花-huā","level":2,"char":"花","pinyin":"huā","hintRu":"Тратить деньги или время"},
+  {"id":"hsk2-花-huā-2","level":2,"char":"花","pinyin":"huā","hintRu":"Цветок, цветы. Также «узорчатый»"},
   {"id":"hsk2-画-huà","level":2,"char":"画","pinyin":"huà"},
   {"id":"hsk2-坏-huài","level":2,"char":"坏","pinyin":"huài"},
   {"id":"hsk2-回来-huílái","level":2,"char":"回来","pinyin":"huílái"},
@@ -3655,7 +3888,7 @@ initializeApp([
   {"id":"hsk2-鱼-yú","level":2,"char":"鱼","pinyin":"yú"},
   {"id":"hsk2-远-yuǎn","level":2,"char":"远","pinyin":"yuǎn"},
   {"id":"hsk2-运动-yùndòng","level":2,"char":"运动","pinyin":"yùndòng"},
-  {"id":"hsk2-站-zhàn","level":2,"char":"站","pinyin":"zhàn"},
+  {"id":"hsk2-站-zhàn","level":2,"char":"站","pinyin":"zhàn","hintRu":"Станция, остановка, пункт обслуживания"},
   {"id":"hsk2-丈夫-zhàngfu","level":2,"char":"丈夫","pinyin":"zhàngfu"},
   {"id":"hsk2-这么-zhème","level":2,"char":"这么","pinyin":"zhème"},
   {"id":"hsk2-这样-zhèyàng","level":2,"char":"这样","pinyin":"zhèyàng"},
@@ -3829,7 +4062,7 @@ initializeApp([
   {"id":"hsk3-关注-guānzhù","level":3,"char":"关注","pinyin":"guānzhù"},
   {"id":"hsk3-国家-guójiā","level":3,"char":"国家","pinyin":"guójiā"},
   {"id":"hsk3-过节-guòjié","level":3,"char":"过节","pinyin":"guòjié"},
-  {"id":"hsk3-过去-guòqù","level":3,"char":"过去","pinyin":"guòqù"},
+  {"id":"hsk3-过去-guòqù","level":3,"char":"过去","pinyin":"guòqù","hintRu":"Прошлое, прежнее время"},
   {"id":"hsk3-海-hǎi","level":3,"char":"海","pinyin":"hǎi"},
   {"id":"hsk3-害怕-hàipà","level":3,"char":"害怕","pinyin":"hàipà"},
   {"id":"hsk3-好多-hǎoduō","level":3,"char":"好多","pinyin":"hǎoduō"},
@@ -3852,7 +4085,7 @@ initializeApp([
   {"id":"hsk3-换-huàn","level":3,"char":"换","pinyin":"huàn"},
   {"id":"hsk3-黄色-huángsè","level":3,"char":"黄色","pinyin":"huángsè"},
   {"id":"hsk3-回答-huídá","level":3,"char":"回答","pinyin":"huídá"},
-  {"id":"hsk3-会-huì","level":3,"char":"会","pinyin":"huì"},
+  {"id":"hsk3-会-huì","level":3,"char":"会","pinyin":"huì","hintRu":"Собрание, встреча, объединение"},
   {"id":"hsk3-会议-huìyì","level":3,"char":"会议","pinyin":"huìyì"},
   {"id":"hsk3-或-huò","level":3,"char":"或","pinyin":"huò"},
   {"id":"hsk3-或者-huòzhě","level":3,"char":"或者","pinyin":"huòzhě"},
@@ -4135,7 +4368,7 @@ initializeApp([
   {"id":"hsk3-脏-zāng","level":3,"char":"脏","pinyin":"zāng"},
   {"id":"hsk3-怎么办-zěnmebàn","level":3,"char":"怎么办","pinyin":"zěnme bàn"},
   {"id":"hsk3-怎样-zěnyàng","level":3,"char":"怎样","pinyin":"zěnyàng"},
-  {"id":"hsk3-站-zhàn","level":3,"char":"站","pinyin":"zhàn"},
+  {"id":"hsk3-站-zhàn","level":3,"char":"站","pinyin":"zhàn","hintRu":"Стоять, вставать"},
   {"id":"hsk3-张-zhāng","level":3,"char":"张","pinyin":"zhāng"},
   {"id":"hsk3-长-zhǎng","level":3,"char":"长","pinyin":"zhǎng"},
   {"id":"hsk3-着急-zháojí","level":3,"char":"着急","pinyin":"zháojí"},
@@ -4316,7 +4549,7 @@ initializeApp([
   {"id":"hsk4-道歉-dàoqiàn","level":4,"char":"道歉","pinyin":"dàoqiàn"},
   {"id":"hsk4-得意-déyì","level":4,"char":"得意","pinyin":"déyì"},
   {"id":"hsk4-登机-dēngjī","level":4,"char":"登机","pinyin":"dēngjī"},
-  {"id":"hsk4-等-děng","level":4,"char":"等","pinyin":"děng"},
+  {"id":"hsk4-等-děng","level":4,"char":"等","pinyin":"děng","hintRu":"И так далее, и прочие"},
   {"id":"hsk4-等到-děngdào","level":4,"char":"等到","pinyin":"děngdào"},
   {"id":"hsk4-低-dī","level":4,"char":"低","pinyin":"dī"},
   {"id":"hsk4-低价-dījià","level":4,"char":"低价","pinyin":"dījià"},
@@ -4642,7 +4875,7 @@ initializeApp([
   {"id":"hsk4-联系-liánxì","level":4,"char":"联系","pinyin":"liánxì"},
   {"id":"hsk4-凉-liáng","level":4,"char":"凉","pinyin":"liáng"},
   {"id":"hsk4-量-liáng","level":4,"char":"量","pinyin":"liáng"},
-  {"id":"hsk4-两-liǎng","level":4,"char":"两","pinyin":"liǎng"},
+  {"id":"hsk4-两-liǎng","level":4,"char":"两","pinyin":"liǎng","hintRu":"Лян, единица массы"},
   {"id":"hsk4-亮-liàng","level":4,"char":"亮","pinyin":"liàng"},
   {"id":"hsk4-列-liè","level":4,"char":"列","pinyin":"liè"},
   {"id":"hsk4-零下-língxià","level":4,"char":"零下","pinyin":"líng xià"},
@@ -4815,8 +5048,8 @@ initializeApp([
   {"id":"hsk4-身份证-shēnfènzhèng","level":4,"char":"身份证","pinyin":"shēnfènzhèng"},
   {"id":"hsk4-申请-shēnqǐng","level":4,"char":"申请","pinyin":"shēnqǐng"},
   {"id":"hsk4-甚至-shènzhì","level":4,"char":"甚至","pinyin":"shènzhì"},
-  {"id":"hsk4-生-shēng","level":4,"char":"生","pinyin":"shēng"},
-  {"id":"hsk4-生-shēng-2","level":4,"char":"生","pinyin":"shēng"},
+  {"id":"hsk4-生-shēng","level":4,"char":"生","pinyin":"shēng","hintRu":"Рождать, рождаться, производить"},
+  {"id":"hsk4-生-shēng-2","level":4,"char":"生","pinyin":"shēng","hintRu":"Сырой, незрелый, незнакомый"},
   {"id":"hsk4-生命-shēngmìng","level":4,"char":"生命","pinyin":"shēngmìng"},
   {"id":"hsk4-生意-shēngyi","level":4,"char":"生意","pinyin":"shēngyi"},
   {"id":"hsk4-省-shěng","level":4,"char":"省","pinyin":"shěng"},
