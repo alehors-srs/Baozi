@@ -112,6 +112,7 @@
 .hsk-level-label { font-weight: 600; }
 .hsk-level-count, .hsk-level-percent { text-align: right; white-space: nowrap; }
 .hsk-progress {
+  --hsk-progress-fill: linear-gradient(to right, #70c68b, #17653a);
   width: 100%;
   height: 7px;
   appearance: none;
@@ -121,8 +122,8 @@
   overflow: hidden;
 }
 .hsk-progress::-webkit-progress-bar { background: #dce5ed; }
-.hsk-progress::-webkit-progress-value { background: #256c9b; }
-.hsk-progress::-moz-progress-bar { background: #256c9b; }
+.hsk-progress::-webkit-progress-value { background: var(--hsk-progress-fill); }
+.hsk-progress::-moz-progress-bar { background: var(--hsk-progress-fill); }
 .hsk-summary-other { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 2px; }
 @media (max-width: 480px) {
   .hsk-stats { padding-block: 8px; }
