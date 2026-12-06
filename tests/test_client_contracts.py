@@ -130,6 +130,94 @@ assert.equal(changes.at(-1).stats.total, 2);
 assert.equal(changes.at(-1).stats.needsReview, 0);
 """)
 
+    def test_dictionary_record_counts_follow_store_independently_of_hsk(self):
+        self.run_js(r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { createDictionaryStore } from './js/dictionary-store.js';
+import { initializeHskStats } from './js/hsk-stats.js';
+
+class Element {
+  textContent = '';
+  children = [];
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute() {}
+}
+
+const html = fs.readFileSync('index.html', 'utf8');
+const countElements = Array.from(html.matchAll(/<p\b[^>]*\bdata-dictionary-record-count\b[^>]*>/g),
+  () => new Element());
+assert.equal(countElements.length, 2);
+
+const status = {
+  'hsk-stats': { dataset: { reference: 'data/hsk-vocab.json' } },
+  'hsk-summary': { hidden: true },
+  'hsk-levels': new Element(),
+  'hsk-status': new Element(),
+  'hsk-outside': new Element(),
+  'hsk-review': new Element()
+};
+const document = new EventTarget();
+document.getElementById = id => status[id];
+document.createElement = () => new Element();
+document.querySelectorAll = selector => {
+  assert.equal(selector, '[data-dictionary-record-count]');
+  return countElements;
+};
+globalThis.document = document;
+globalThis.window = new EventTarget();
+window.dictionary = [];
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+const storage = new Map();
+globalThis.localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) };
+let resolveReference;
+globalThis.fetch = () => new Promise(resolve => { resolveReference = resolve; });
+
+let resolveSync;
+let store;
+const noop = () => {};
+const dependencies = {
+  document, window, navigator,
+  createDictionaryStore(options) { return (store = createDictionaryStore(options)); },
+  initializeHskStats,
+  readConfig: () => ({ customWordsKey: 'custom', sharedCacheKey: 'shared' }),
+  createSheetsApi: () => ({ requestSheets: () => new Promise(resolve => { resolveSync = resolve; }) }),
+  createAiApi: () => ({}),
+  initializeDictionaryUI: () => ({ refresh: noop, renderInitial: noop }),
+  initializeDictionaryPhoto: () => ({ updateDuplicates: noop }),
+  initializeNavigation: noop, initializeWordPractice: noop, initializeNames: noop,
+  initializeQuiz: noop, initializeHanziPractice: noop, initializeSentences: noop, speakChinese: noop
+};
+const app = fs.readFileSync('app.js', 'utf8').replace(/^import .*;$/gm, '');
+vm.runInNewContext(app, dependencies);
+
+const assertCounts = count => {
+  assert.deepEqual(countElements.map(element => element.textContent),
+    Array(2).fill('Записей в словаре — ' + count));
+};
+assertCounts(0);
+const first = { char: '下', pinyin: 'xià', translation: 'вниз' };
+const second = { ...first, translation: 'следующий' };
+resolveSync({ version: 'test', words: [first, second] });
+await new Promise(resolve => setImmediate(resolve));
+assertCounts(2);
+assert.equal(status['hsk-summary'].hidden, true);
+
+const reference = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+resolveReference({ ok: true, json: () => Promise.resolve(reference) });
+await new Promise(resolve => setImmediate(resolve));
+const learned = () => status['hsk-levels'].children.map(row => row.children[1].value);
+assert.equal(status['hsk-summary'].hidden, false);
+assert.equal(learned().reduce((sum, level) => sum + level, 0), 1);
+assertCounts(2);
+
+assert(store.rememberConfirmedSharedWord({ ...first, translation: 'спускаться' }));
+assertCounts(3);
+assert.equal(learned().reduce((sum, level) => sum + level, 0), 1);
+""", build_file_app.HSK_REFERENCE)
+
     def test_hsk_reference_and_unique_positions(self):
         self.run_js(r"""
 import assert from 'node:assert/strict';
