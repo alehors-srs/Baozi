@@ -78,9 +78,13 @@
 
   /* Tabs */
 .tabs {
+  --tab-columns: 3;
+  --tab-gap: 12px;
+  --tab-ratio: 1.5;
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(var(--tab-columns), minmax(0, 1fr));
+  gap: var(--tab-gap);
   max-width: 540px;
   margin: 0 auto 10px;
 }
@@ -183,7 +187,7 @@
   justify-content: center;
   width: 100%;
   min-width: 0;
-  aspect-ratio: 1.5;
+  aspect-ratio: var(--tab-ratio);
   padding: 12px;
   font-size: clamp(18px, 2.5vw, 20px);
   font-family: 'Reggae One', 'Segoe UI', Arial, sans-serif;
@@ -197,6 +201,14 @@
   color: #2c3e50;
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s;
+}
+.tab-progress {
+  grid-column: 1 / -1;
+  aspect-ratio: auto;
+  /* Divide one column's width by twice the regular button's aspect ratio. */
+  height: calc((100cqi - (var(--tab-columns) - 1) * var(--tab-gap))
+    / (var(--tab-columns) * 2 * var(--tab-ratio)));
+  padding-block: 0;
 }
 .tab-label {
   display: block;
@@ -507,8 +519,8 @@ button { touch-action: manipulation; }
   .test-settings label { font-size: 14px; }
   .test-settings .test-count-select { font-size: 14px; padding-inline: 8px; }
   .tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    --tab-columns: 2;
+    --tab-gap: 10px;
     max-width: 360px;
   }
   .card-top { flex-wrap: wrap; gap: 10px; }
