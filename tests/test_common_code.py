@@ -108,61 +108,6 @@ class CommonCodeTests(unittest.TestCase):
 
 
 
-    def test_lazy_voice_load_does_not_repeat_or_advance_cancelled_speech(self):
-        script = r"""
-import assert from 'node:assert/strict';
-import { preloadSpeech, speakChineseWithCallback, stopSpeech } from './js/speech.js';
-
-const scripts = [];
-globalThis.document = {
-  createElement: () => ({ remove() { this.removed = true; } }),
-  head: { appendChild: script => scripts.push(script) }
-};
-globalThis.window = {};
-globalThis.SpeechSynthesisUtterance = window.SpeechSynthesisUtterance =
-  class { constructor(text) { this.text = text; } };
-const native = [];
-const responsive = [];
-globalThis.speechSynthesis = window.speechSynthesis = {
-  speak: utterance => native.push(utterance),
-  cancel: () => native.at(-1).onerror()
-};
-let completions = 0;
-const done = () => completions++;
-
-speakChineseWithCallback('first', done);
-const firstLoad = preloadSpeech();
-assert.equal(preloadSpeech(), firstLoad);
-assert.equal(scripts.length, 1);
-assert.equal(native[0].rate, 0.72);
-scripts[0].onerror();
-await firstLoad;
-assert.equal(scripts[0].removed, true);
-
-speakChineseWithCallback('second', done);
-const retry = preloadSpeech();
-assert.equal(scripts.length, 2);
-assert.deepEqual(native.map(utterance => utterance.text), ['first', 'second']);
-assert.equal(completions, 0);
-window.responsiveVoice = {
-  speak: (text, voice, options) => responsive.push({ text, voice, options }),
-  cancel: () => responsive.at(-1).options.onend()
-};
-scripts[1].onload();
-await retry;
-assert.equal(responsive.length, 0);
-native[1].onend();
-assert.equal(completions, 1);
-
-speakChineseWithCallback('third', done);
-assert.equal(responsive[0].text, 'third');
-assert.equal(responsive[0].options.rate, 0.72);
-stopSpeech();
-responsive[0].options.onend();
-assert.equal(completions, 1);
-"""
-        subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT, check=True)
-
     def test_hanzi_practice_input_pool_reinforcement_and_ime(self):
         # Execute the real logic without a DOM, network, or pinyin dependency.
         script = r"""

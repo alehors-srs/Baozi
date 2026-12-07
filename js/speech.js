@@ -1,49 +1,32 @@
 import { makeElement } from './utils.js';
-import { createScriptLoader } from './external-script.js';
-
-const getResponsiveVoice = () => typeof window.responsiveVoice?.speak === 'function' && window.responsiveVoice;
-const preloadSpeech = createScriptLoader('https://code.responsivevoice.org/responsivevoice.js', getResponsiveVoice);
-let currentSpeech;
 
 function speakChinese(text) {
-  speakChineseWithCallback(text);
+  if (typeof responsiveVoice !== 'undefined') {
+    responsiveVoice.cancel();
+    responsiveVoice.speak(text, 'Chinese Female', {rate: 0.72});
+  } else if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN';
+    u.rate = 0.72;
+    speechSynthesis.speak(u);
+  }
 }
 
 function speakChineseWithCallback(text, onEnd) {
-  stopSpeech();
-  const speech = {};
-  currentSpeech = speech;
-  const rate = 0.72;
-  function finish() {
-    if (currentSpeech !== speech) return;
-    currentSpeech = undefined;
-    onEnd?.();
-  }
-  function speakResponsive(voice) {
-    speech.cancel = () => voice.cancel();
-    voice.speak(text, 'Chinese Female', { rate, onend: finish });
-  }
-  const voice = getResponsiveVoice();
-  if (voice) {
-    speakResponsive(voice);
-    return;
-  }
-
-  const loading = preloadSpeech();
-  if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
-    // Keep the first native utterance inside the initiating gesture on iOS.
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'zh-CN';
-    utterance.rate = rate;
-    utterance.onend = utterance.onerror = finish;
-    speech.cancel = () => speechSynthesis.cancel();
-    speechSynthesis.speak(utterance);
+  if (typeof responsiveVoice !== 'undefined') {
+    responsiveVoice.cancel();
+    responsiveVoice.speak(text, 'Chinese Female', {rate: 0.72, onend: onEnd});
+  } else if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN';
+    u.rate = 0.72;
+    u.onend = onEnd;
+    u.onerror = onEnd;
+    speechSynthesis.speak(u);
   } else {
-    loading.then(loadedVoice => {
-      if (currentSpeech !== speech) return;
-      if (loadedVoice) speakResponsive(loadedVoice);
-      else finish();
-    });
+    onEnd();
   }
 }
 
@@ -56,9 +39,8 @@ function makeSpeakButton(text, className) {
 }
 
 function stopSpeech() {
-  const speech = currentSpeech;
-  currentSpeech = undefined;
-  speech?.cancel?.();
+  if (typeof responsiveVoice !== 'undefined') responsiveVoice.cancel();
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
 // Отмена звука/таймера делает устаревшие callbacks бездействующими.
@@ -116,4 +98,4 @@ function createPlayback({ speak, stop, setTimer, clearTimer, onAdvance, isActive
   return Object.freeze({ cancel, schedule, play, isPending: () => pending });
 }
 
-export { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech, createPlayback, preloadSpeech };
+export { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech, createPlayback };
