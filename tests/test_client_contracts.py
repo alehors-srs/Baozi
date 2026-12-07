@@ -188,7 +188,7 @@ const dependencies = {
   readConfig: () => ({ customWordsKey: 'custom', sharedCacheKey: 'shared' }),
   createSheetsApi: () => ({ requestSheets: () => new Promise(resolve => { resolveSync = resolve; }) }),
   createAiApi: () => ({}),
-  initializeDictionaryUI: () => ({ refresh: noop, renderInitial: noop }),
+  initializeDictionaryUI: () => ({ refresh: noop }),
   initializeDictionaryPhoto: () => ({ updateDuplicates: noop }),
   initializeNavigation: noop, initializeWordPractice: noop, initializeNames: noop,
   initializeQuiz: noop, initializeHanziPractice: noop, initializeSentences: noop, speakChinese: noop
