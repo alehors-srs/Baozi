@@ -17,143 +17,6 @@ function readConfig() {
     return { readConfig };
   })();
 
-  modules["js/navigation.js"] = (() => {
-function initializeNavigation(wordPractice) {
-  // Подгоняем названия по ширине после загрузки шрифта и изменения экрана.
-  const home = document.getElementById('home');
-  const sectionMenu = document.querySelector('.tabs');
-  let sectionLabelFrame = null;
-
-  function fitSectionLabels() {
-    if (home.hidden) return;
-    sectionMenu.querySelectorAll('.tab').forEach(button => {
-      const label = button.querySelector('.tab-label');
-      if (!label) return;
-      label.style.fontSize = '';
-      const style = getComputedStyle(button);
-      const available = button.clientWidth
-        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 1;
-      const width = label.getBoundingClientRect().width;
-      if (available > 0 && width > available) {
-        const baseSize = parseFloat(getComputedStyle(label).fontSize);
-        label.style.fontSize = (Math.floor(baseSize * available / width * 100) / 100) + 'px';
-      }
-    });
-  }
-
-  function scheduleSectionLabelFit() {
-    if (sectionLabelFrame !== null) cancelAnimationFrame(sectionLabelFrame);
-    sectionLabelFrame = requestAnimationFrame(() => {
-      sectionLabelFrame = null;
-      fitSectionLabels();
-    });
-  }
-
-  scheduleSectionLabelFit();
-  if ('ResizeObserver' in window) {
-    const sectionMenuObserver = new ResizeObserver(scheduleSectionLabelFit);
-    sectionMenuObserver.observe(sectionMenu);
-  }
-  window.addEventListener('resize', scheduleSectionLabelFit);
-  if (document.fonts) {
-    document.fonts.ready.then(scheduleSectionLabelFit);
-    document.fonts.addEventListener('loadingdone', scheduleSectionLabelFit);
-  }
-
-  // === TAB SWITCHING ===
-  const initializedSections = new Set();
-  const sectionNavigation = document.getElementById('section-navigation');
-  const backToSectionsButton = document.getElementById('back-to-sections');
-  let lastSectionButton = null;
-  let activeWordPanel;
-
-  backToSectionsButton.addEventListener('click', () => {
-    wordPractice.pause();
-    document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
-      section.classList.remove('active');
-    });
-    document.querySelectorAll('.tab').forEach(button => {
-      button.classList.remove('active');
-      button.setAttribute('aria-expanded', 'false');
-    });
-    sectionNavigation.hidden = true;
-    home.hidden = false;
-    scheduleSectionLabelFit();
-    if (lastSectionButton) lastSectionButton.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  });
-
-  document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      const sectionId = tab.dataset.tab;
-      if (sectionId !== 'tab-words') wordPractice.pause();
-
-      document.querySelectorAll('.tab').forEach(button => {
-        const selected = button === tab;
-        button.classList.toggle('active', selected);
-        button.setAttribute('aria-expanded', String(selected));
-      });
-
-      document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
-        section.classList.toggle('active', section.id === sectionId);
-      });
-
-      if (sectionId === 'tab-words') wordPractice.resume(activeWordPanel);
-      lastSectionButton = tab;
-      home.hidden = true;
-      sectionNavigation.hidden = false;
-      backToSectionsButton.focus({ preventScroll: true });
-      window.scrollTo(0, 0);
-
-    });
-  });
-
-  // Подразделы слов сохраняют выбранный режим и независимый прогресс.
-  const wordPanelButtons = [...document.querySelectorAll('[data-word-panel]')];
-  wordPanelButtons.forEach(button => {
-    button.addEventListener('click', () => {
-      const panelId = button.dataset.wordPanel;
-      if (panelId !== activeWordPanel) wordPractice.pause();
-      activeWordPanel = panelId;
-      wordPanelButtons.forEach(item => {
-        const selected = item === button;
-        const panel = document.getElementById(item.dataset.wordPanel);
-        item.setAttribute('aria-pressed', String(selected));
-        panel.hidden = !selected;
-        panel.classList.toggle('active', selected);
-      });
-      if (!initializedSections.has(panelId)) {
-        wordPractice.showStart(panelId === 'tab2' ? '2' : '');
-        initializedSections.add(panelId);
-      }
-      wordPractice.resume(panelId);
-    });
-  });
-
-  function scrollPageToEdge(toBottom) {
-    const page = document.scrollingElement || document.documentElement;
-    const reduceMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)'
-    ).matches;
-
-    window.scrollTo({
-      top: toBottom ? page.scrollHeight : 0,
-      behavior: reduceMotion ? 'instant' : 'smooth'
-    });
-  }
-
-  document.getElementById('page-scroll-up').addEventListener('click', () => {
-    scrollPageToEdge(false);
-  });
-
-  document.getElementById('page-scroll-down').addEventListener('click', () => {
-    scrollPageToEdge(true);
-  });
-}
-
-    return { initializeNavigation };
-  })();
-
   modules["js/utils.js"] = (() => {
 const ANSWER_FEEDBACK_DELAY_MS = 1000;
 
@@ -297,127 +160,388 @@ function createScriptLoader(src, getLibrary) {
     const { makeElement } = modules["js/utils.js"];
     const { createScriptLoader } = modules["js/external-script.js"];
 
-const getResponsiveVoice = () => typeof window.responsiveVoice?.speak === 'function' && window.responsiveVoice;
-const preloadSpeech = createScriptLoader('https://code.responsivevoice.org/responsivevoice.js', getResponsiveVoice);
-let currentSpeech;
+const RATE = 0.72;
+const VOICE = 'Chinese Female';
+const START_TIMEOUT = 4000;
+const READY_TIMEOUT = 2000;
+const READY_EVENT = 'ResponsiveVoice_OnReady';
 
-function speakChinese(text) {
-  speakChineseWithCallback(text);
+function getResponsiveVoice() {
+  const voice = window.responsiveVoice;
+  if (typeof voice?.speak === 'function' && typeof voice.cancel === 'function') return voice;
 }
 
-function speakChineseWithCallback(text, onEnd) {
+const loadResponsiveVoice = createScriptLoader('https://code.responsivevoice.org/responsivevoice.js', getResponsiveVoice);
+
+// ResponsiveVoice can expose speak() before its voice mapping is ready.
+function isVoiceReady(voice) {
+  return voice && voice.rvsMapped !== false;
+}
+
+let loading;
+function preloadSpeech() {
+  const voice = getResponsiveVoice();
+  if (isVoiceReady(voice)) return Promise.resolve(voice);
+  if (!loading) {
+    loading = loadResponsiveVoice().then(loaded => {
+      if (!loaded || isVoiceReady(loaded)) return loaded;
+      // The legacy script registers a DOMContentLoaded handler when loaded after that event.
+      if (document.readyState === 'complete' && loaded.is_bundle === undefined) loaded.init?.();
+      if (isVoiceReady(loaded)) return loaded;
+      return new Promise(resolve => {
+        function finish() {
+          clearTimeout(timer);
+          window.removeEventListener(READY_EVENT, finish);
+          resolve(isVoiceReady(loaded) ? loaded : undefined);
+        }
+        const timer = setTimeout(finish, READY_TIMEOUT);
+        window.addEventListener(READY_EVENT, finish);
+      });
+    }).catch(() => undefined).finally(() => { loading = undefined; });
+  }
+  return loading;
+}
+
+let currentSpeech;
+
+function speakChinese(text, owner) {
+  return speakChineseWithCallback(text, undefined, owner);
+}
+
+function speakChineseWithCallback(text, onEnd, owner) {
   stopSpeech();
-  const speech = {};
+  const speech = { owner };
+  let attempt;
+  let timer;
   currentSpeech = speech;
-  const rate = 0.72;
+
+  function clearAttempt(cancelAudio) {
+    clearTimeout(timer);
+    const previous = attempt;
+    attempt = undefined;
+    if (cancelAudio && previous) {
+      try { previous.cancel(); } catch (_) {}
+    }
+  }
+  function cancel() {
+    if (currentSpeech !== speech) return;
+    currentSpeech = undefined;
+    clearAttempt(true);
+  }
+  speech.cancel = cancel;
+
   function finish() {
     if (currentSpeech !== speech) return;
     currentSpeech = undefined;
+    clearAttempt(false);
     onEnd?.();
   }
-  function speakResponsive(voice) {
-    speech.cancel = () => voice.cancel();
-    voice.speak(text, 'Chinese Female', { rate, onend: finish });
-  }
-  const voice = getResponsiveVoice();
-  if (voice) {
-    speakResponsive(voice);
-    return;
+
+  function play(start, stop, onFailure) {
+    const playing = { cancel: stop };
+    attempt = playing;
+    let started = false;
+    function failed() {
+      if (attempt !== playing) return;
+      clearAttempt(true);
+      if (started) finish();
+      else onFailure();
+    }
+    timer = setTimeout(failed, START_TIMEOUT);
+
+    function onStart() {
+      if (attempt !== playing || started) return;
+      started = true;
+      clearTimeout(timer);
+      timer = setTimeout(failed, Math.max(8000, text.length * 400));
+    }
+
+    let result;
+    try {
+      result = start({
+        rate: RATE,
+        onstart: onStart,
+        onend: () => { if (attempt === playing) finish(); },
+        onerror: failed
+      });
+    } catch (_) {
+      failed();
+      return;
+    }
+    if (result === false) failed();
   }
 
-  const loading = preloadSpeech();
-  if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
-    // Keep the first native utterance inside the initiating gesture on iOS.
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'zh-CN';
-    utterance.rate = rate;
-    utterance.onend = utterance.onerror = finish;
-    speech.cancel = () => speechSynthesis.cancel();
-    speechSynthesis.speak(utterance);
+  function speakNative() {
+    const { speechSynthesis, SpeechSynthesisUtterance } = window;
+    if (!speechSynthesis || !SpeechSynthesisUtterance) {
+      finish();
+      return;
+    }
+    play(options => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'zh-CN';
+      Object.assign(utterance, options);
+      speechSynthesis.speak(utterance);
+    }, () => speechSynthesis.cancel(), finish);
+  }
+
+  function speakResponsive(voice) {
+    let options;
+    play(callbacks => {
+      options = callbacks;
+      // Section controls can suppress the mouse event used by the vendor's gesture hook.
+      if (voice.rvsMapped === true && !voice.click_event_detected && window.navigator?.userActivation?.isActive) {
+        voice.clickEvent?.();
+      }
+      return voice.speak(text, VOICE, options);
+    }, () => {
+      // A mobile permission prompt can replay its queued request even after cancel().
+      if (voice.scheduledSpeak?.parameters === options) voice.scheduledSpeak = null;
+      voice.cancel();
+    }, speakNative);
+  }
+
+  const voice = getResponsiveVoice();
+  if (isVoiceReady(voice)) {
+    speakResponsive(voice);
   } else {
-    loading.then(loadedVoice => {
+    preloadSpeech().then(loaded => {
       if (currentSpeech !== speech) return;
-      if (loadedVoice) speakResponsive(loadedVoice);
-      else finish();
+      if (loaded) speakResponsive(loaded);
+      else speakNative();
     });
   }
+  return cancel;
 }
 
-function makeSpeakButton(text, className) {
+function makeSpeakButton(text, className, play = speakChinese) {
   const button = makeElement('button', className, '🔊');
   button.type = 'button';
   button.setAttribute('aria-label', 'Прослушать слово');
-  button.addEventListener('click', () => speakChinese(text));
+  button.addEventListener('click', () => play(text, button));
   return button;
 }
 
-function stopSpeech() {
-  const speech = currentSpeech;
-  currentSpeech = undefined;
-  speech?.cancel?.();
+function stopSpeech(container) {
+  if (!container || (currentSpeech?.owner && container.contains(currentSpeech.owner))) {
+    currentSpeech?.cancel();
+  }
 }
 
-// Отмена звука/таймера делает устаревшие callbacks бездействующими.
-function createPlayback({ speak, stop, setTimer, clearTimer, onAdvance, isActive }) {
-  let version = 0, timer = null, pending = false, ownsAudio = false;
+function createPlayback({
+  speak = speakChineseWithCallback, setTimer = setTimeout, clearTimer = clearTimeout,
+  onAdvance, isActive, feedbackDelay = 1005, afterSpeechDelay = 505
+}) {
+  let audio;
+  let transition;
+
   function stopAudio() {
-    if (!ownsAudio) return;
-    ownsAudio = false;
-    try { stop(); } catch (_) {}
+    const previous = audio;
+    audio = undefined;
+    previous?.cancel?.();
   }
+
   function cancel() {
-    version++;
-    if (timer !== null) clearTimer(timer);
-    timer = null;
-    pending = false;
+    if (transition) clearTimer(transition.timer);
+    transition = undefined;
     stopAudio();
   }
+
+  function queueAdvance(request, delay) {
+    request.timer = setTimer(() => {
+      if (transition !== request) return;
+      transition = undefined;
+      if (isActive()) onAdvance();
+    }, delay);
+  }
+
+  function playAudio(char, onEnd) {
+    stopAudio();
+    const request = {};
+    audio = request;
+    function done() {
+      if (audio !== request) return;
+      audio = undefined;
+      onEnd?.();
+    }
+    request.cancel = speak(char, done);
+  }
+
   function schedule(enabled, char) {
     cancel();
-    const current = version;
-    pending = true;
-    function advanceWhenVisible() {
-      if (current !== version || !pending) return;
-      pending = false;
-      timer = null;
-      if (isActive()) onAdvance();
-    }
-    if (!enabled) { timer = setTimer(advanceWhenVisible, 1005); return; }
-    let finished = false;
-    function done() {
-      if (finished || current !== version) return;
-      finished = true;
-      if (timer !== null) clearTimer(timer);
-      stopAudio();
-      timer = setTimer(advanceWhenVisible, 505);
-    }
-    ownsAudio = true;
-    timer = setTimer(done, 8000);
-    try { speak(char, done); } catch (_) { done(); }
+    const request = { enabled };
+    transition = request;
+    if (enabled) playAudio(char, () => queueAdvance(request, afterSpeechDelay));
+    else queueAdvance(request, feedbackDelay);
   }
-  function play(char) {
-    cancel();
-    const current = version;
-    ownsAudio = true;
-    timer = setTimer(() => { if (current === version) cancel(); }, 8000);
-    try {
-      speak(char, () => {
-        if (current !== version) return;
-        if (timer !== null) clearTimer(timer);
-        timer = null;
-        ownsAudio = false;
-      });
-    } catch (_) { cancel(); }
+
+  function play(char, preserveAdvance = false) {
+    if (!preserveAdvance) cancel();
+    const request = transition;
+    if (request?.enabled) {
+      clearTimer(request.timer);
+      playAudio(char, () => queueAdvance(request, afterSpeechDelay));
+    } else {
+      playAudio(char);
+    }
   }
-  return Object.freeze({ cancel, schedule, play, isPending: () => pending });
+
+  return Object.freeze({ cancel, schedule, play, isPending: () => !!transition });
 }
 
     return { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech, createPlayback, preloadSpeech };
   })();
 
+  modules["js/navigation.js"] = (() => {
+    const { preloadSpeech, stopSpeech } = modules["js/speech.js"];
+
+const SPEAKING_SECTIONS = new Set(['tab-words', 'tab7', 'tab10', 'tab6', 'tab8', 'tab9']);
+
+function initializeNavigation(wordPractice) {
+  // Подгоняем названия по ширине после загрузки шрифта и изменения экрана.
+  const home = document.getElementById('home');
+  const sectionMenu = document.querySelector('.tabs');
+  let sectionLabelFrame = null;
+
+  function fitSectionLabels() {
+    if (home.hidden) return;
+    sectionMenu.querySelectorAll('.tab').forEach(button => {
+      const label = button.querySelector('.tab-label');
+      if (!label) return;
+      label.style.fontSize = '';
+      const style = getComputedStyle(button);
+      const available = button.clientWidth
+        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 1;
+      const width = label.getBoundingClientRect().width;
+      if (available > 0 && width > available) {
+        const baseSize = parseFloat(getComputedStyle(label).fontSize);
+        label.style.fontSize = (Math.floor(baseSize * available / width * 100) / 100) + 'px';
+      }
+    });
+  }
+
+  function scheduleSectionLabelFit() {
+    if (sectionLabelFrame !== null) cancelAnimationFrame(sectionLabelFrame);
+    sectionLabelFrame = requestAnimationFrame(() => {
+      sectionLabelFrame = null;
+      fitSectionLabels();
+    });
+  }
+
+  scheduleSectionLabelFit();
+  if ('ResizeObserver' in window) {
+    const sectionMenuObserver = new ResizeObserver(scheduleSectionLabelFit);
+    sectionMenuObserver.observe(sectionMenu);
+  }
+  window.addEventListener('resize', scheduleSectionLabelFit);
+  if (document.fonts) {
+    document.fonts.ready.then(scheduleSectionLabelFit);
+    document.fonts.addEventListener('loadingdone', scheduleSectionLabelFit);
+  }
+
+  // === TAB SWITCHING ===
+  const initializedSections = new Set();
+  const sectionNavigation = document.getElementById('section-navigation');
+  const backToSectionsButton = document.getElementById('back-to-sections');
+  let lastSectionButton = null;
+  let activeWordPanel;
+
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopSpeech(); });
+  window.addEventListener('pagehide', () => stopSpeech());
+
+  backToSectionsButton.addEventListener('click', () => {
+    wordPractice.pause();
+    stopSpeech();
+    document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
+      section.classList.remove('active');
+    });
+    document.querySelectorAll('.tab').forEach(button => {
+      button.classList.remove('active');
+      button.setAttribute('aria-expanded', 'false');
+    });
+    sectionNavigation.hidden = true;
+    home.hidden = false;
+    scheduleSectionLabelFit();
+    if (lastSectionButton) lastSectionButton.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  });
+
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const sectionId = tab.dataset.tab;
+      if (sectionId !== 'tab-words') wordPractice.pause();
+      if (tab !== lastSectionButton) stopSpeech();
+      if (SPEAKING_SECTIONS.has(sectionId)) void preloadSpeech();
+
+      document.querySelectorAll('.tab').forEach(button => {
+        const selected = button === tab;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-expanded', String(selected));
+      });
+
+      document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
+        section.classList.toggle('active', section.id === sectionId);
+      });
+
+      if (sectionId === 'tab-words') wordPractice.resume(activeWordPanel);
+      lastSectionButton = tab;
+      home.hidden = true;
+      sectionNavigation.hidden = false;
+      backToSectionsButton.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+
+    });
+  });
+
+  // Подразделы слов сохраняют выбранный режим и независимый прогресс.
+  const wordPanelButtons = [...document.querySelectorAll('[data-word-panel]')];
+  wordPanelButtons.forEach(button => {
+    button.addEventListener('click', () => {
+      const panelId = button.dataset.wordPanel;
+      if (panelId !== activeWordPanel) wordPractice.pause();
+      activeWordPanel = panelId;
+      wordPanelButtons.forEach(item => {
+        const selected = item === button;
+        const panel = document.getElementById(item.dataset.wordPanel);
+        item.setAttribute('aria-pressed', String(selected));
+        panel.hidden = !selected;
+        panel.classList.toggle('active', selected);
+      });
+      if (!initializedSections.has(panelId)) {
+        wordPractice.showStart(panelId === 'tab2' ? '2' : '');
+        initializedSections.add(panelId);
+      }
+      wordPractice.resume(panelId);
+    });
+  });
+
+  function scrollPageToEdge(toBottom) {
+    const page = document.scrollingElement || document.documentElement;
+    const reduceMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+
+    window.scrollTo({
+      top: toBottom ? page.scrollHeight : 0,
+      behavior: reduceMotion ? 'instant' : 'smooth'
+    });
+  }
+
+  document.getElementById('page-scroll-up').addEventListener('click', () => {
+    scrollPageToEdge(false);
+  });
+
+  document.getElementById('page-scroll-down').addEventListener('click', () => {
+    scrollPageToEdge(true);
+  });
+}
+
+    return { initializeNavigation };
+  })();
+
   modules["js/word-practice.js"] = (() => {
     const { checkAnswer, checkPinyin, makeElement, shuffle } = modules["js/utils.js"];
-    const { createPlayback, preloadSpeech, speakChinese, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
+    const { createPlayback, preloadSpeech } = modules["js/speech.js"];
 
 function initializeWordPractice(dictionary) {
   function initializeMode(reverse = false) {
@@ -476,10 +600,6 @@ function initializeWordPractice(dictionary) {
     let lastCompositionEnd = -Infinity;
 
     const playback = createPlayback({
-      speak: speakChineseWithCallback,
-      stop: stopSpeech,
-      setTimer: setTimeout,
-      clearTimer: clearTimeout,
       onAdvance: advance,
       isActive: () => !document.hidden && quiz.getClientRects().length > 0
     });
@@ -616,6 +736,10 @@ function initializeWordPractice(dictionary) {
         startStatus.textContent = 'В словаре пока нет слов для раунда.';
         return;
       }
+      pause();
+      pending = false;
+      index = 0;
+      void preloadSpeech();
       startStatus.textContent = '';
       cards = shuffle(pool).slice(0, Math.min(count, pool.length))
         .map(item => ({ item, draft: '', hintOpen: false, attempt: null }));
@@ -633,7 +757,9 @@ function initializeWordPractice(dictionary) {
       updateSoundButton();
       if (pending) playback.schedule(soundEnabled, cards[index].item.char);
     });
-    speaker.addEventListener('click', () => speakChinese(cards[index].item.char));
+    speaker.addEventListener('click', () => {
+      if (cards[index]) playback.play(cards[index].item.char, true);
+    });
     previous.addEventListener('click', goBack);
     next.addEventListener('click', advance);
     check.addEventListener('click', submit);
@@ -672,13 +798,16 @@ function initializeWordPractice(dictionary) {
     forward.pause();
     reverse.pause();
   }
+  function resumeVisibleMode() {
+    forward.resume();
+    reverse.resume();
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pause();
-    else {
-      forward.resume();
-      reverse.resume();
-    }
+    else resumeVisibleMode();
   });
+  window.addEventListener('pagehide', pause);
+  window.addEventListener('pageshow', resumeVisibleMode);
 
   function showQuizResults(results, banner) {
     const container = banner.parentElement;
@@ -726,7 +855,7 @@ function initializeWordPractice(dictionary) {
 
   modules["js/quiz.js"] = (() => {
     const { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } = modules["js/utils.js"];
-    const { makeSpeakButton, preloadSpeech, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
+    const { createPlayback, makeSpeakButton, preloadSpeech } = modules["js/speech.js"];
 
 function initializeQuiz(dictionary) {
   let testQuestions = [];
@@ -737,23 +866,36 @@ function initializeQuiz(dictionary) {
   let testMainQuestions = [];
   let testIsReinforcement = false;
   let testSoundEnabled = false;
-  let testVersion = 0;
-  const testTimers = new Set();
+  let pausedAdvance = false;
+  const section = document.getElementById('tab7');
+  const isActive = () => !document.hidden && section.classList.contains('active');
+  const playback = createPlayback({
+    onAdvance: advance, isActive, feedbackDelay: ANSWER_FEEDBACK_DELAY_MS, afterSpeechDelay: 500
+  });
 
   function cancelTestPending() {
-    testVersion++;
-    for (const timer of testTimers) clearTimeout(timer);
-    testTimers.clear();
-    stopSpeech();
+    pausedAdvance = false;
+    playback.cancel();
   }
 
-  function setTestTimer(callback, delay, version) {
-    const timer = setTimeout(() => {
-      testTimers.delete(timer);
-      if (version === testVersion) callback();
-    }, delay);
-    testTimers.add(timer);
-    return timer;
+  function pause() {
+    if (playback.isPending()) pausedAdvance = true;
+    playback.cancel();
+  }
+
+  function resume() {
+    if (!pausedAdvance || !isActive()) return;
+    pausedAdvance = false;
+    playback.schedule(false);
+  }
+
+  function advance() {
+    testCurrentIdx++;
+    if (testCurrentIdx < testQuestions.length) {
+      renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
+    } else {
+      showTestResult();
+    }
   }
 
   // Keep both settings panels aligned; 25 recent words support tests of 10 or 25.
@@ -784,6 +926,7 @@ function initializeQuiz(dictionary) {
       document.getElementById('test-start-status').textContent = 'В словаре пока нет слов для теста.';
       return;
     }
+    void preloadSpeech();
     testQuestions = shuffle(pool).slice(0, Math.min(testCount, pool.length)).map(item => {
       const distractors = shuffle(dictionary.filter(d => d.translation !== item.translation)).slice(0, 3);
       const options = shuffle([item, ...distractors]).map(d => d.translation);
@@ -846,7 +989,7 @@ function initializeQuiz(dictionary) {
 
     const charRow = document.createElement('div');
     charRow.className = 'test-char-row';
-    charRow.append(charDiv, makeSpeakButton(q.char, 'speak-btn-sm'));
+    charRow.append(charDiv, makeSpeakButton(q.char, 'speak-btn-sm', char => playback.play(char, true)));
     card.appendChild(charRow);
 
     if (isReview || q.userAnswer !== null) {
@@ -887,13 +1030,7 @@ function initializeQuiz(dictionary) {
       nextBtn.textContent = 'Следующая →';
       nextBtn.addEventListener('click', () => {
         if (testQuestions[testCurrentIdx] !== q) return;
-        cancelTestPending();
-        testCurrentIdx++;
-        if (testCurrentIdx < testQuestions.length) {
-          renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
-        } else {
-          showTestResult();
-        }
+        advance();
       });
       document.getElementById('test-navigation').appendChild(nextBtn);
     }
@@ -903,7 +1040,6 @@ function initializeQuiz(dictionary) {
 
   function handleTestAnswer(btn, selected, q) {
     if (q.userAnswer !== null || testQuestions[testCurrentIdx] !== q) return;
-    const version = testVersion;
     const allOptions = btn.parentElement.querySelectorAll('.test-option');
     allOptions.forEach(o => o.classList.add('disabled'));
 
@@ -926,31 +1062,7 @@ function initializeQuiz(dictionary) {
     pinyinDiv.textContent = q.pinyin;
     charRow.insertAdjacentElement('afterend', pinyinDiv);
 
-    function advance() {
-      if (version !== testVersion || testQuestions[testCurrentIdx] !== q) return;
-      testCurrentIdx++;
-      if (testCurrentIdx < testQuestions.length) {
-        renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
-      } else {
-        showTestResult();
-      }
-    }
-
-    if (testSoundEnabled) {
-      let advanced = false;
-      let fallbackTimer = null;
-      function doAdvance() {
-        if (advanced || version !== testVersion) return;
-        advanced = true;
-        clearTimeout(fallbackTimer);
-        testTimers.delete(fallbackTimer);
-        setTestTimer(advance, 500, version);
-      }
-      fallbackTimer = setTestTimer(doAdvance, 8000, version);
-      speakChineseWithCallback(q.char, doAdvance);
-    } else {
-      setTestTimer(advance, ANSWER_FEEDBACK_DELAY_MS, version);
-    }
+    playback.schedule(testSoundEnabled, q.char);
   }
 
   function showTestResult() {
@@ -1032,11 +1144,24 @@ function initializeQuiz(dictionary) {
     this.title = label;
     if (!testSoundEnabled) {
       this.classList.add('muted');
+      if (playback.isPending()) playback.schedule(false);
     } else {
       void preloadSpeech();
       this.classList.remove('muted');
     }
   });
+
+  document.getElementById('back-to-sections').addEventListener('click', pause);
+  document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.tab === section.id) resume();
+    else pause();
+  }));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pause();
+    else resume();
+  });
+  window.addEventListener('pagehide', pause);
+  window.addEventListener('pageshow', resume);
 
   // Previous card button
   document.getElementById('test-prev-btn').addEventListener('click', function() {
@@ -1053,7 +1178,7 @@ function initializeQuiz(dictionary) {
 
   modules["js/hanzi.js"] = (() => {
     const { makeElement, shuffle } = modules["js/utils.js"];
-    const { createPlayback, preloadSpeech, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
+    const { createPlayback, preloadSpeech } = modules["js/speech.js"];
     const { createScriptLoader } = modules["js/external-script.js"];
 
 const loadPinyin = createScriptLoader('https://cdnjs.cloudflare.com/ajax/libs/pinyin-pro/3.29.4/index.js',
@@ -1158,10 +1283,6 @@ function initializeHanziPractice(dictionary, names) {
   const startButton = element('start-btn');
   let starting;
   const playback = HanziPractice.createPlayback({
-    speak: speakChineseWithCallback,
-    stop: stopSpeech,
-    setTimer: (callback, delay) => setTimeout(callback, delay),
-    clearTimer: timer => clearTimeout(timer),
     onAdvance: () => next(),
     isActive: () => !document.hidden && section.classList.contains('active')
   });
@@ -1368,6 +1489,7 @@ function initializeHanziPractice(dictionary, names) {
     else leave();
   }));
   document.getElementById('back-to-sections').addEventListener('click', leave);
+  window.addEventListener('pagehide', leave);
   document.addEventListener('visibilitychange', () => { if (document.hidden) playback.cancel(); });
   updateSoundButton();
   showStart();
@@ -1378,7 +1500,7 @@ function initializeHanziPractice(dictionary, names) {
 
   modules["js/names.js"] = (() => {
     const { makeElement, normalize, normalizePinyin } = modules["js/utils.js"];
-    const { makeSpeakButton } = modules["js/speech.js"];
+    const { makeSpeakButton, stopSpeech } = modules["js/speech.js"];
 
 function initializeNames(namesData) {
   function searchNames(query) {
@@ -1429,6 +1551,7 @@ function initializeNames(namesData) {
   function renderNamesResults(results) {
     const container = document.getElementById('names-results');
     if (!container) return;
+    stopSpeech(container);
     if (results.length === 0) {
       container.innerHTML = '<div class="dict-empty">Ничего не найдено. Попробуйте другой запрос.</div>';
       return;
@@ -1778,7 +1901,7 @@ function createSheetsApi(config) {
 
   modules["js/dictionary-ui.js"] = (() => {
     const { cleanWordField, isExactWordMatch, makeElement, normalize, normalizePinyin, normalizeWordField, normalizeWordPinyin, uniqueDictionaryWords, validDictionaryWord } = modules["js/utils.js"];
-    const { makeSpeakButton } = modules["js/speech.js"];
+    const { makeSpeakButton, stopSpeech } = modules["js/speech.js"];
 
 function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions, openHskBinding }) {
   const dictionary = store.words;
@@ -1843,6 +1966,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     }
     resultsDirty = false;
     const container = document.getElementById('dict-results');
+    stopSpeech(container);
     if (results.length === 0) {
       container.innerHTML = '<div class="dict-empty">Ничего не найдено. Попробуйте другой запрос.</div>';
       if (focusWord) dictSearch.focus({ preventScroll: true });
@@ -1949,6 +2073,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     cancel.type = 'button';
     actions.append(save, cancel);
     form.append(actions, status);
+    stopSpeech(card);
     card.replaceChildren(form);
     inputs[focusField].focus({ preventScroll: true });
 
@@ -2861,7 +2986,7 @@ function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, 
 
   modules["sentences.js"] = (() => {
 // Общий модуль Baozi и Chinese-quiz. Секретов и эталонных ответов до проверки здесь нет.
-function initializeSentencePractice({ config, snapshot, speakChinese }) {
+function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech }) {
   const byId = id => document.getElementById('sentences-' + id);
   const start = byId('start'), startBtn = byId('start-btn'), status = byId('status');
   const round = byId('round'), progress = byId('progress'), prompt = byId('prompt');
@@ -2869,6 +2994,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
   const feedback = byId('feedback'), nextBtn = byId('next-btn'), prevBtn = byId('prev-btn');
   const result = byId('result'), score = byId('score'), list = byId('results-list'), resetBtn = byId('reset-btn');
   if (!startBtn) return;
+  const panel = document.getElementById('practice-testing');
 
   let session = null, index = 0, results = [], busy = false, epoch = 0, controller = null;
   let pendingJob = null, drafts = [], pendingChecks = [];
@@ -2889,7 +3015,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     nextBtn.disabled = value;
     prevBtn.disabled = value || index === 0;
     input.readOnly = value || !!results[index];
-    document.getElementById('practice-testing').setAttribute('aria-busy', String(value));
+    panel.setAttribute('aria-busy', String(value));
   }
   async function request(path, data, timeout) {
     if (location.protocol === 'file:') throw new Error('Для работы DeepSeek откройте опубликованный сайт.');
@@ -2981,6 +3107,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     }
   }
   function showCard() {
+    stopSpeech?.(feedback);
     const saved = results[index];
     progress.textContent = 'Предложение ' + (index + 1) + ' из 10';
     prompt.textContent = session.cards[index].ru;
@@ -3000,6 +3127,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     // Просмотр восстанавливает сохранённый ответ, курсор устанавливается вручную.
   }
   function reset() {
+    stopSpeech?.(panel);
     epoch++;
     controller?.abort(); controller = null;
     pendingJob = null; session = null; results = []; drafts = []; pendingChecks = []; index = 0;
@@ -3055,7 +3183,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
       if (document.activeElement === input && event.isPrimary && event.button === 0) event.preventDefault();
     });
     sound.addEventListener('click', () => {
-      if (typeof speakChinese === 'function') speakChinese(verdict.reference);
+      speakChinese?.(verdict.reference, sound);
     });
     target.append(sound);
   }
@@ -3151,6 +3279,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
       pendingChecks[index] = null;
     }
     if (index < 9) { index++; showCard(); return; }
+    stopSpeech?.(feedback);
     round.hidden = true; result.hidden = false;
     score.textContent = 'Результат: ' + results.filter(item => item.verdict.correct).length + ' из 10';
     list.replaceChildren();
@@ -3162,6 +3291,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     resetBtn.textContent = 'Новый раунд'; setStatus();
   });
   resetBtn.addEventListener('click', reset);
+  document.querySelector('[data-practice-panel="analysis"]')?.addEventListener('click', () => stopSpeech?.(panel));
 }
 
 function initializeSentenceAnalysis(config) {
@@ -3407,8 +3537,8 @@ function initializeSentenceMenu() {
   scheduleFit();
 }
 
-function initializeSentences({ config, snapshot, speakChinese }) {
-  initializeSentencePractice({ config, snapshot, speakChinese });
+function initializeSentences({ config, snapshot, speakChinese, stopSpeech }) {
+  initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech });
   initializeSentenceAnalysis(config);
   initializeSentenceMenu();
 }
@@ -3419,7 +3549,7 @@ function initializeSentences({ config, snapshot, speakChinese }) {
   modules["app.js"] = (() => {
     const { readConfig } = modules["js/config.js"];
     const { initializeNavigation } = modules["js/navigation.js"];
-    const { speakChinese } = modules["js/speech.js"];
+    const { speakChinese, stopSpeech } = modules["js/speech.js"];
     const { initializeWordPractice } = modules["js/word-practice.js"];
     const { initializeQuiz } = modules["js/quiz.js"];
     const { initializeHanziPractice } = modules["js/hanzi.js"];
@@ -3489,7 +3619,7 @@ function initializeApp(embeddedHskReference) {
     else window.addEventListener('load', register, { once: true });
   }
   initializeHanziPractice(store.words, names);
-  initializeSentences({ config, snapshot: window.TrainerDictionary.snapshot, speakChinese });
+  initializeSentences({ config, snapshot: window.TrainerDictionary.snapshot, speakChinese, stopSpeech });
 }
 
 initializeApp([

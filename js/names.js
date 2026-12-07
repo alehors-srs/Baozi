@@ -1,5 +1,5 @@
 import { makeElement, normalize, normalizePinyin } from './utils.js';
-import { makeSpeakButton } from './speech.js';
+import { makeSpeakButton, stopSpeech } from './speech.js';
 
 function initializeNames(namesData) {
   function searchNames(query) {
@@ -50,6 +50,7 @@ function initializeNames(namesData) {
   function renderNamesResults(results) {
     const container = document.getElementById('names-results');
     if (!container) return;
+    stopSpeech(container);
     if (results.length === 0) {
       container.innerHTML = '<div class="dict-empty">Ничего не найдено. Попробуйте другой запрос.</div>';
       return;

@@ -1,5 +1,5 @@
 import { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } from './utils.js';
-import { makeSpeakButton, preloadSpeech, speakChineseWithCallback, stopSpeech } from './speech.js';
+import { createPlayback, makeSpeakButton, preloadSpeech } from './speech.js';
 
 function initializeQuiz(dictionary) {
   let testQuestions = [];
@@ -10,23 +10,36 @@ function initializeQuiz(dictionary) {
   let testMainQuestions = [];
   let testIsReinforcement = false;
   let testSoundEnabled = false;
-  let testVersion = 0;
-  const testTimers = new Set();
+  let pausedAdvance = false;
+  const section = document.getElementById('tab7');
+  const isActive = () => !document.hidden && section.classList.contains('active');
+  const playback = createPlayback({
+    onAdvance: advance, isActive, feedbackDelay: ANSWER_FEEDBACK_DELAY_MS, afterSpeechDelay: 500
+  });
 
   function cancelTestPending() {
-    testVersion++;
-    for (const timer of testTimers) clearTimeout(timer);
-    testTimers.clear();
-    stopSpeech();
+    pausedAdvance = false;
+    playback.cancel();
   }
 
-  function setTestTimer(callback, delay, version) {
-    const timer = setTimeout(() => {
-      testTimers.delete(timer);
-      if (version === testVersion) callback();
-    }, delay);
-    testTimers.add(timer);
-    return timer;
+  function pause() {
+    if (playback.isPending()) pausedAdvance = true;
+    playback.cancel();
+  }
+
+  function resume() {
+    if (!pausedAdvance || !isActive()) return;
+    pausedAdvance = false;
+    playback.schedule(false);
+  }
+
+  function advance() {
+    testCurrentIdx++;
+    if (testCurrentIdx < testQuestions.length) {
+      renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
+    } else {
+      showTestResult();
+    }
   }
 
   // Keep both settings panels aligned; 25 recent words support tests of 10 or 25.
@@ -57,6 +70,7 @@ function initializeQuiz(dictionary) {
       document.getElementById('test-start-status').textContent = 'В словаре пока нет слов для теста.';
       return;
     }
+    void preloadSpeech();
     testQuestions = shuffle(pool).slice(0, Math.min(testCount, pool.length)).map(item => {
       const distractors = shuffle(dictionary.filter(d => d.translation !== item.translation)).slice(0, 3);
       const options = shuffle([item, ...distractors]).map(d => d.translation);
@@ -119,7 +133,7 @@ function initializeQuiz(dictionary) {
 
     const charRow = document.createElement('div');
     charRow.className = 'test-char-row';
-    charRow.append(charDiv, makeSpeakButton(q.char, 'speak-btn-sm'));
+    charRow.append(charDiv, makeSpeakButton(q.char, 'speak-btn-sm', char => playback.play(char, true)));
     card.appendChild(charRow);
 
     if (isReview || q.userAnswer !== null) {
@@ -160,13 +174,7 @@ function initializeQuiz(dictionary) {
       nextBtn.textContent = 'Следующая →';
       nextBtn.addEventListener('click', () => {
         if (testQuestions[testCurrentIdx] !== q) return;
-        cancelTestPending();
-        testCurrentIdx++;
-        if (testCurrentIdx < testQuestions.length) {
-          renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
-        } else {
-          showTestResult();
-        }
+        advance();
       });
       document.getElementById('test-navigation').appendChild(nextBtn);
     }
@@ -176,7 +184,6 @@ function initializeQuiz(dictionary) {
 
   function handleTestAnswer(btn, selected, q) {
     if (q.userAnswer !== null || testQuestions[testCurrentIdx] !== q) return;
-    const version = testVersion;
     const allOptions = btn.parentElement.querySelectorAll('.test-option');
     allOptions.forEach(o => o.classList.add('disabled'));
 
@@ -199,31 +206,7 @@ function initializeQuiz(dictionary) {
     pinyinDiv.textContent = q.pinyin;
     charRow.insertAdjacentElement('afterend', pinyinDiv);
 
-    function advance() {
-      if (version !== testVersion || testQuestions[testCurrentIdx] !== q) return;
-      testCurrentIdx++;
-      if (testCurrentIdx < testQuestions.length) {
-        renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
-      } else {
-        showTestResult();
-      }
-    }
-
-    if (testSoundEnabled) {
-      let advanced = false;
-      let fallbackTimer = null;
-      function doAdvance() {
-        if (advanced || version !== testVersion) return;
-        advanced = true;
-        clearTimeout(fallbackTimer);
-        testTimers.delete(fallbackTimer);
-        setTestTimer(advance, 500, version);
-      }
-      fallbackTimer = setTestTimer(doAdvance, 8000, version);
-      speakChineseWithCallback(q.char, doAdvance);
-    } else {
-      setTestTimer(advance, ANSWER_FEEDBACK_DELAY_MS, version);
-    }
+    playback.schedule(testSoundEnabled, q.char);
   }
 
   function showTestResult() {
@@ -305,11 +288,24 @@ function initializeQuiz(dictionary) {
     this.title = label;
     if (!testSoundEnabled) {
       this.classList.add('muted');
+      if (playback.isPending()) playback.schedule(false);
     } else {
       void preloadSpeech();
       this.classList.remove('muted');
     }
   });
+
+  document.getElementById('back-to-sections').addEventListener('click', pause);
+  document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.tab === section.id) resume();
+    else pause();
+  }));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pause();
+    else resume();
+  });
+  window.addEventListener('pagehide', pause);
+  window.addEventListener('pageshow', resume);
 
   // Previous card button
   document.getElementById('test-prev-btn').addEventListener('click', function() {
