@@ -34,19 +34,10 @@
           aria-controls="tab6" aria-expanded="false"><span class="tab-label">Словарь</span></button>
   <button type="button" class="tab" data-tab="tab8"
           aria-controls="tab8" aria-expanded="false"><span class="tab-label">Имена</span></button>
+  <button type="button" class="tab tab-progress" data-tab="tab-progress"
+          aria-controls="tab-progress" aria-expanded="false"><span class="tab-label">Прогресс</span></button>
 </nav>
-<section class="hsk-stats" id="hsk-stats" aria-label="Освоение словаря HSK 3.0"
-         data-reference="data/hsk-vocab.json">
-  <p class="hsk-summary-total" data-dictionary-record-count></p>
-  <p id="hsk-status" role="status">Загружается статистика HSK…</p>
-  <div id="hsk-summary" hidden>
-    <ul class="hsk-levels" id="hsk-levels"></ul>
-    <div class="hsk-summary-other">
-      <p>Вне словаря HSK — <span id="hsk-outside"></span></p>
-      <button type="button" class="hsk-review-button" id="hsk-review" aria-haspopup="dialog" hidden></button>
-    </div>
-  </div>
-</section>
+</div>
 <dialog class="hsk-dialog" id="hsk-dialog" aria-labelledby="hsk-dialog-title">
   <header class="hsk-dialog-header">
     <h2 id="hsk-dialog-title"></h2>
@@ -54,7 +45,6 @@
   </header>
   <div id="hsk-dialog-words"></div>
 </dialog>
-</div>
 <div class="section-navigation" id="section-navigation" hidden>
   <button type="button" class="back-to-sections" id="back-to-sections">← К разделам</button>
 </div>
@@ -65,6 +55,21 @@
           aria-label="В начало страницы" title="В начало страницы">↑</button>
   <button type="button" id="page-scroll-down"
           aria-label="В конец страницы" title="В конец страницы">↓</button>
+</div>
+
+<div class="tab-content" id="tab-progress">
+  <section class="hsk-stats" id="hsk-stats" aria-label="Освоение словаря HSK 3.0"
+           data-reference="data/hsk-vocab.json">
+    <p class="hsk-summary-total" data-dictionary-record-count></p>
+    <p id="hsk-status" role="status">Загружается статистика HSK…</p>
+    <div id="hsk-summary" hidden>
+      <ul class="hsk-levels" id="hsk-levels"></ul>
+      <div class="hsk-summary-other">
+        <p>Вне словаря HSK — <span id="hsk-outside"></span></p>
+        <button type="button" class="hsk-review-button" id="hsk-review" aria-haspopup="dialog" hidden></button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <!-- Слова: два режима перевода с независимыми раундами. -->
