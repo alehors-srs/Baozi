@@ -2,10 +2,10 @@ function initializeNavigation(wordPractice) {
   // Подгоняем названия по ширине после загрузки шрифта и изменения экрана.
   const home = document.getElementById('home');
   const sectionMenu = document.querySelector('.tabs');
-  let sectionLabelFrame = null;
+  let sectionLabelFontReady = false;
 
   function fitSectionLabels() {
-    if (home.hidden) return;
+    if (!sectionLabelFontReady || home.hidden) return;
     sectionMenu.querySelectorAll('.tab').forEach(button => {
       const label = button.querySelector('.tab-label');
       if (!label) return;
@@ -19,26 +19,36 @@ function initializeNavigation(wordPractice) {
         label.style.fontSize = (Math.floor(baseSize * available / width * 100) / 100) + 'px';
       }
     });
+    sectionMenu.classList.add('section-labels-ready');
   }
 
-  function scheduleSectionLabelFit() {
-    if (sectionLabelFrame !== null) cancelAnimationFrame(sectionLabelFrame);
-    sectionLabelFrame = requestAnimationFrame(() => {
-      sectionLabelFrame = null;
-      fitSectionLabels();
-    });
+  async function prepareSectionLabelFont() {
+    let fontLoaded = false;
+    if (document.fonts) {
+      let timeout;
+      try {
+        const font = document.fonts.load('400 20px "Reggae One"', sectionMenu.textContent);
+        const deadline = new Promise(resolve => {
+          timeout = setTimeout(() => resolve([]), 1500);
+        });
+        fontLoaded = (await Promise.race([font, deadline])).length > 0;
+      } catch {
+        // Use the system font if Reggae One cannot be loaded.
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    sectionMenu.classList.toggle('section-labels-fallback', !fontLoaded);
+    sectionLabelFontReady = true;
+    fitSectionLabels();
   }
 
-  scheduleSectionLabelFit();
   if ('ResizeObserver' in window) {
-    const sectionMenuObserver = new ResizeObserver(scheduleSectionLabelFit);
+    const sectionMenuObserver = new ResizeObserver(fitSectionLabels);
     sectionMenuObserver.observe(sectionMenu);
   }
-  window.addEventListener('resize', scheduleSectionLabelFit);
-  if (document.fonts) {
-    document.fonts.ready.then(scheduleSectionLabelFit);
-    document.fonts.addEventListener('loadingdone', scheduleSectionLabelFit);
-  }
+  window.addEventListener('resize', fitSectionLabels);
+  prepareSectionLabelFont();
 
   // === TAB SWITCHING ===
   const initializedSections = new Set();
@@ -58,7 +68,7 @@ function initializeNavigation(wordPractice) {
     });
     sectionNavigation.hidden = true;
     home.hidden = false;
-    scheduleSectionLabelFit();
+    fitSectionLabels();
     if (lastSectionButton) lastSectionButton.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   });

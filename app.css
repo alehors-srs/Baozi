@@ -215,6 +215,13 @@
   flex: 0 0 auto;
   white-space: nowrap;
   line-height: 1.4;
+  opacity: 0;
+}
+.tabs.section-labels-ready .tab-label {
+  opacity: 1;
+}
+.tabs.section-labels-fallback .tab-label {
+  font-family: 'Segoe UI', Arial, sans-serif;
 }
 .tab:focus-visible {
   outline: 3px solid #3498db;
