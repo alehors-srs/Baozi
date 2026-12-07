@@ -1,5 +1,5 @@
 import { cleanWordField, isExactWordMatch, makeElement, normalize, normalizePinyin, normalizeWordField, normalizeWordPinyin, uniqueDictionaryWords, validDictionaryWord } from './utils.js';
-import { makeSpeakButton, stopSpeech } from './speech.js';
+import { makeSpeakButton } from './speech.js';
 
 function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions, openHskBinding }) {
   const dictionary = store.words;
@@ -64,7 +64,6 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     }
     resultsDirty = false;
     const container = document.getElementById('dict-results');
-    stopSpeech(container);
     if (results.length === 0) {
       container.innerHTML = '<div class="dict-empty">Ничего не найдено. Попробуйте другой запрос.</div>';
       if (focusWord) dictSearch.focus({ preventScroll: true });
@@ -171,7 +170,6 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     cancel.type = 'button';
     actions.append(save, cancel);
     form.append(actions, status);
-    stopSpeech(card);
     card.replaceChildren(form);
     inputs[focusField].focus({ preventScroll: true });
 

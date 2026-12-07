@@ -1,5 +1,5 @@
 import { checkAnswer, checkPinyin, makeElement, shuffle } from './utils.js';
-import { createPlayback, preloadSpeech } from './speech.js';
+import { createPlayback, preloadSpeech, speakChinese, speakChineseWithCallback, stopSpeech } from './speech.js';
 
 function initializeWordPractice(dictionary) {
   function initializeMode(reverse = false) {
@@ -58,6 +58,10 @@ function initializeWordPractice(dictionary) {
     let lastCompositionEnd = -Infinity;
 
     const playback = createPlayback({
+      speak: speakChineseWithCallback,
+      stop: stopSpeech,
+      setTimer: setTimeout,
+      clearTimer: clearTimeout,
       onAdvance: advance,
       isActive: () => !document.hidden && quiz.getClientRects().length > 0
     });
@@ -194,10 +198,6 @@ function initializeWordPractice(dictionary) {
         startStatus.textContent = 'В словаре пока нет слов для раунда.';
         return;
       }
-      pause();
-      pending = false;
-      index = 0;
-      void preloadSpeech();
       startStatus.textContent = '';
       cards = shuffle(pool).slice(0, Math.min(count, pool.length))
         .map(item => ({ item, draft: '', hintOpen: false, attempt: null }));
@@ -215,9 +215,7 @@ function initializeWordPractice(dictionary) {
       updateSoundButton();
       if (pending) playback.schedule(soundEnabled, cards[index].item.char);
     });
-    speaker.addEventListener('click', () => {
-      if (cards[index]) playback.play(cards[index].item.char, true);
-    });
+    speaker.addEventListener('click', () => speakChinese(cards[index].item.char));
     previous.addEventListener('click', goBack);
     next.addEventListener('click', advance);
     check.addEventListener('click', submit);
@@ -256,16 +254,13 @@ function initializeWordPractice(dictionary) {
     forward.pause();
     reverse.pause();
   }
-  function resumeVisibleMode() {
-    forward.resume();
-    reverse.resume();
-  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pause();
-    else resumeVisibleMode();
+    else {
+      forward.resume();
+      reverse.resume();
+    }
   });
-  window.addEventListener('pagehide', pause);
-  window.addEventListener('pageshow', resumeVisibleMode);
 
   function showQuizResults(results, banner) {
     const container = banner.parentElement;
