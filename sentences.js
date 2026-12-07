@@ -1,5 +1,5 @@
 // Общий модуль Baozi и Chinese-quiz. Секретов и эталонных ответов до проверки здесь нет.
-function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech }) {
+function initializeSentencePractice({ config, snapshot, speakChinese }) {
   const byId = id => document.getElementById('sentences-' + id);
   const start = byId('start'), startBtn = byId('start-btn'), status = byId('status');
   const round = byId('round'), progress = byId('progress'), prompt = byId('prompt');
@@ -7,7 +7,6 @@ function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech
   const feedback = byId('feedback'), nextBtn = byId('next-btn'), prevBtn = byId('prev-btn');
   const result = byId('result'), score = byId('score'), list = byId('results-list'), resetBtn = byId('reset-btn');
   if (!startBtn) return;
-  const panel = document.getElementById('practice-testing');
 
   let session = null, index = 0, results = [], busy = false, epoch = 0, controller = null;
   let pendingJob = null, drafts = [], pendingChecks = [];
@@ -28,7 +27,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech
     nextBtn.disabled = value;
     prevBtn.disabled = value || index === 0;
     input.readOnly = value || !!results[index];
-    panel.setAttribute('aria-busy', String(value));
+    document.getElementById('practice-testing').setAttribute('aria-busy', String(value));
   }
   async function request(path, data, timeout) {
     if (location.protocol === 'file:') throw new Error('Для работы DeepSeek откройте опубликованный сайт.');
@@ -120,7 +119,6 @@ function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech
     }
   }
   function showCard() {
-    stopSpeech?.(feedback);
     const saved = results[index];
     progress.textContent = 'Предложение ' + (index + 1) + ' из 10';
     prompt.textContent = session.cards[index].ru;
@@ -140,7 +138,6 @@ function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech
     // Просмотр восстанавливает сохранённый ответ, курсор устанавливается вручную.
   }
   function reset() {
-    stopSpeech?.(panel);
     epoch++;
     controller?.abort(); controller = null;
     pendingJob = null; session = null; results = []; drafts = []; pendingChecks = []; index = 0;
@@ -196,7 +193,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech
       if (document.activeElement === input && event.isPrimary && event.button === 0) event.preventDefault();
     });
     sound.addEventListener('click', () => {
-      speakChinese?.(verdict.reference, sound);
+      if (typeof speakChinese === 'function') speakChinese(verdict.reference);
     });
     target.append(sound);
   }
@@ -292,7 +289,6 @@ function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech
       pendingChecks[index] = null;
     }
     if (index < 9) { index++; showCard(); return; }
-    stopSpeech?.(feedback);
     round.hidden = true; result.hidden = false;
     score.textContent = 'Результат: ' + results.filter(item => item.verdict.correct).length + ' из 10';
     list.replaceChildren();
@@ -304,7 +300,6 @@ function initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech
     resetBtn.textContent = 'Новый раунд'; setStatus();
   });
   resetBtn.addEventListener('click', reset);
-  document.querySelector('[data-practice-panel="analysis"]')?.addEventListener('click', () => stopSpeech?.(panel));
 }
 
 function initializeSentenceAnalysis(config) {
@@ -550,8 +545,8 @@ function initializeSentenceMenu() {
   scheduleFit();
 }
 
-function initializeSentences({ config, snapshot, speakChinese, stopSpeech }) {
-  initializeSentencePractice({ config, snapshot, speakChinese, stopSpeech });
+function initializeSentences({ config, snapshot, speakChinese }) {
+  initializeSentencePractice({ config, snapshot, speakChinese });
   initializeSentenceAnalysis(config);
   initializeSentenceMenu();
 }

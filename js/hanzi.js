@@ -1,5 +1,5 @@
 import { makeElement, shuffle } from './utils.js';
-import { createPlayback, preloadSpeech } from './speech.js';
+import { createPlayback, preloadSpeech, speakChineseWithCallback, stopSpeech } from './speech.js';
 import { createScriptLoader } from './external-script.js';
 
 const loadPinyin = createScriptLoader('https://cdnjs.cloudflare.com/ajax/libs/pinyin-pro/3.29.4/index.js',
@@ -104,6 +104,10 @@ function initializeHanziPractice(dictionary, names) {
   const startButton = element('start-btn');
   let starting;
   const playback = HanziPractice.createPlayback({
+    speak: speakChineseWithCallback,
+    stop: stopSpeech,
+    setTimer: (callback, delay) => setTimeout(callback, delay),
+    clearTimer: timer => clearTimeout(timer),
     onAdvance: () => next(),
     isActive: () => !document.hidden && section.classList.contains('active')
   });
@@ -310,7 +314,6 @@ function initializeHanziPractice(dictionary, names) {
     else leave();
   }));
   document.getElementById('back-to-sections').addEventListener('click', leave);
-  window.addEventListener('pagehide', leave);
   document.addEventListener('visibilitychange', () => { if (document.hidden) playback.cancel(); });
   updateSoundButton();
   showStart();
