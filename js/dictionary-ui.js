@@ -51,18 +51,10 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
 
   const dictSearch = document.getElementById('dict-search');
   const dictEditStatus = document.getElementById('dict-edit-status');
-  const section = document.getElementById('tab6');
-  const sectionButton = document.querySelector('[data-tab="tab6"]');
   let wordEditor = null;
-  let resultsDirty = true;
-  let requestedEdit = null;
 
   function renderDictResults(results, focusWord, edit = false) {
-    if (wordEditor || !section.classList.contains('active')) {
-      resultsDirty = true;
-      return;
-    }
-    resultsDirty = false;
+    if (wordEditor) return;
     const container = document.getElementById('dict-results');
     if (results.length === 0) {
       container.innerHTML = '<div class="dict-empty">Ничего не найдено. Попробуйте другой запрос.</div>';
@@ -115,19 +107,6 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     if (edit && editCard) openWordEditor(editCard.card, editCard.item, 'pinyin');
     else if (focusWord) (focusButton || dictSearch).focus({ preventScroll: true });
   }
-
-  // Navigation registers its handler first, so the section is already active here.
-  sectionButton.addEventListener('click', () => {
-    const word = requestedEdit;
-    requestedEdit = null;
-    if (wordEditor) return;
-    if (word) {
-      dictSearch.value = word.char;
-      renderDictResults(searchDictionary(word.char), word, true);
-    } else if (resultsDirty) {
-      renderDictResults(searchDictionary(dictSearch.value));
-    }
-  });
 
   dictSearch.addEventListener('input', (e) => {
     const results = searchDictionary(e.target.value);
@@ -476,14 +455,16 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   }
 
   return {
+    renderInitial: () => renderDictResults(dictionary),
     editWord(word) {
-      requestedEdit = word;
-      sectionButton.click();
+      document.querySelector('[data-tab="tab6"]').click();
+      if (wordEditor) return;
+      dictSearch.value = word.char;
+      renderDictResults(searchDictionary(word.char), word, true);
     },
     refresh(focusWord) {
       updateAddWordMatches();
-      if (wordEditor || !section.classList.contains('active')) resultsDirty = true;
-      else renderDictResults(searchDictionary(dictSearch.value), focusWord);
+      renderDictResults(searchDictionary(dictSearch.value), focusWord);
     }
   };
 }

@@ -1,9 +1,5 @@
 import { makeElement, shuffle } from './utils.js';
-import { createPlayback, preloadSpeech, speakChineseWithCallback, stopSpeech } from './speech.js';
-import { createScriptLoader } from './external-script.js';
-
-const loadPinyin = createScriptLoader('https://cdnjs.cloudflare.com/ajax/libs/pinyin-pro/3.29.4/index.js',
-  () => typeof window.pinyinPro?.pinyin === 'function' && window.pinyinPro);
+import { createPlayback, speakChineseWithCallback, stopSpeech } from './speech.js';
 
 // === HANZI PRACTICE: ввод показанного иероглифа ===
 const HanziPractice = (() => {
@@ -101,8 +97,6 @@ function initializeHanziPractice(dictionary, names) {
   let composing = false;
   let lastCompositionEnd = -Infinity;
   let soundEnabled = false;
-  const startButton = element('start-btn');
-  let starting;
   const playback = HanziPractice.createPlayback({
     speak: speakChineseWithCallback,
     stop: stopSpeech,
@@ -112,11 +106,8 @@ function initializeHanziPractice(dictionary, names) {
     isActive: () => !document.hidden && section.classList.contains('active')
   });
 
-  function cancelStart() {
-    if (!starting) return;
-    starting = undefined;
-    startButton.disabled = false;
-    element('status').textContent = '';
+  function pool() { return HanziPractice.buildPool(dictionary, names, window.pinyinPro); }
+  function updateInfo() {
   }
   function updateSoundButton() {
     const button = element('sound-toggle');
@@ -128,7 +119,6 @@ function initializeHanziPractice(dictionary, names) {
     button.title = label;
   }
   function showStart() {
-    cancelStart();
     playback.cancel();
     round = null;
     composing = false;
@@ -136,6 +126,7 @@ function initializeHanziPractice(dictionary, names) {
     element('round').hidden = true;
     element('result').hidden = true;
     element('status').textContent = '';
+    updateInfo();
     if (section.contains(document.activeElement)) document.activeElement.blur();
   }
   function setHintVisible(visible) {
@@ -192,16 +183,8 @@ function initializeHanziPractice(dictionary, names) {
     element('prev-btn').disabled = round.index <= 0;
     if (focus && section.classList.contains('active')) element('answer').focus({ preventScroll: true });
   }
-  async function start() {
-    if (starting) return;
-    const request = {};
-    starting = request;
-    startButton.disabled = true;
-    element('status').textContent = 'Загружаю чтения иероглифов…';
-    const provider = await loadPinyin();
-    if (starting !== request) return;
-    cancelStart();
-    const { cards, total } = HanziPractice.buildPool(dictionary, names, provider);
+  function start() {
+    const { cards, total } = pool();
     const count = Number(element('count').value);
     if (total < count) {
       element('status').textContent = 'Для раунда нужно ' + count + ' разных иероглифов. Сейчас доступно: ' + total + '.';
@@ -276,14 +259,13 @@ function initializeHanziPractice(dictionary, names) {
   element('hint-toggle').addEventListener('click', () => setHintVisible(element('hint').hidden));
   element('next-btn').addEventListener('click', next);
   element('prev-btn').addEventListener('click', previous);
-  startButton.addEventListener('click', start);
+  element('start-btn').addEventListener('click', start);
   element('reset-btn').addEventListener('click', showStart);
   element('restart-btn').addEventListener('click', showStart);
   element('sound-toggle').addEventListener('click', () => {
     const wasPending = playback.isPending();
     playback.cancel();
     soundEnabled = !soundEnabled;
-    if (soundEnabled) void preloadSpeech();
     updateSoundButton();
     if (wasPending && round && round.attempts[round.index]) {
       playback.schedule(soundEnabled, round.current[round.index].char);
@@ -305,15 +287,10 @@ function initializeHanziPractice(dictionary, names) {
       if (event.isPrimary && event.button === 0 && document.activeElement === element('answer')) event.preventDefault();
     });
   }
-  function leave() {
-    cancelStart();
-    playback.cancel();
-  }
   document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
-    if (button.dataset.tab === 'tab10') void loadPinyin();
-    else leave();
+    if (button.dataset.tab === 'tab10') updateInfo(); else playback.cancel();
   }));
-  document.getElementById('back-to-sections').addEventListener('click', leave);
+  document.getElementById('back-to-sections').addEventListener('click', () => playback.cancel());
   document.addEventListener('visibilitychange', () => { if (document.hidden) playback.cancel(); });
   updateSoundButton();
   showStart();

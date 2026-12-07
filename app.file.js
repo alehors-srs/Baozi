@@ -264,82 +264,36 @@ function uniqueDictionaryWords(words) {
     return { ANSWER_FEEDBACK_DELAY_MS, cleanWordField, normalizeWordField, normalizeWordPinyin, isExactWordMatch, shuffle, normalize, checkAnswer, normalizePinyin, checkPinyin, makeElement, validDictionaryWord, uniqueDictionaryWords };
   })();
 
-  modules["js/external-script.js"] = (() => {
-function createScriptLoader(src, getLibrary) {
-  let pending;
-  return function load() {
-    if (pending) return pending;
-    const library = getLibrary();
-    if (library) return Promise.resolve(library);
-
-    pending = new Promise(resolve => {
-      const script = document.createElement('script');
-      script.src = src;
-      const timeout = setTimeout(() => finish(), 5000);
-      function finish(result) {
-        clearTimeout(timeout);
-        script.onload = script.onerror = null;
-        if (!result) script.remove();
-        resolve(result);
-      }
-      script.onload = () => finish(getLibrary());
-      script.onerror = () => finish();
-      document.head.appendChild(script);
-    }).finally(() => { pending = undefined; });
-    return pending;
-  };
-}
-
-    return { createScriptLoader };
-  })();
-
   modules["js/speech.js"] = (() => {
     const { makeElement } = modules["js/utils.js"];
-    const { createScriptLoader } = modules["js/external-script.js"];
-
-const getResponsiveVoice = () => typeof window.responsiveVoice?.speak === 'function' && window.responsiveVoice;
-const preloadSpeech = createScriptLoader('https://code.responsivevoice.org/responsivevoice.js', getResponsiveVoice);
-let currentSpeech;
 
 function speakChinese(text) {
-  speakChineseWithCallback(text);
+  if (typeof responsiveVoice !== 'undefined') {
+    responsiveVoice.cancel();
+    responsiveVoice.speak(text, 'Chinese Female', {rate: 0.72});
+  } else if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN';
+    u.rate = 0.72;
+    speechSynthesis.speak(u);
+  }
 }
 
 function speakChineseWithCallback(text, onEnd) {
-  stopSpeech();
-  const speech = {};
-  currentSpeech = speech;
-  const rate = 0.72;
-  function finish() {
-    if (currentSpeech !== speech) return;
-    currentSpeech = undefined;
-    onEnd?.();
-  }
-  function speakResponsive(voice) {
-    speech.cancel = () => voice.cancel();
-    voice.speak(text, 'Chinese Female', { rate, onend: finish });
-  }
-  const voice = getResponsiveVoice();
-  if (voice) {
-    speakResponsive(voice);
-    return;
-  }
-
-  const loading = preloadSpeech();
-  if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
-    // Keep the first native utterance inside the initiating gesture on iOS.
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'zh-CN';
-    utterance.rate = rate;
-    utterance.onend = utterance.onerror = finish;
-    speech.cancel = () => speechSynthesis.cancel();
-    speechSynthesis.speak(utterance);
+  if (typeof responsiveVoice !== 'undefined') {
+    responsiveVoice.cancel();
+    responsiveVoice.speak(text, 'Chinese Female', {rate: 0.72, onend: onEnd});
+  } else if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN';
+    u.rate = 0.72;
+    u.onend = onEnd;
+    u.onerror = onEnd;
+    speechSynthesis.speak(u);
   } else {
-    loading.then(loadedVoice => {
-      if (currentSpeech !== speech) return;
-      if (loadedVoice) speakResponsive(loadedVoice);
-      else finish();
-    });
+    onEnd();
   }
 }
 
@@ -352,9 +306,8 @@ function makeSpeakButton(text, className) {
 }
 
 function stopSpeech() {
-  const speech = currentSpeech;
-  currentSpeech = undefined;
-  speech?.cancel?.();
+  if (typeof responsiveVoice !== 'undefined') responsiveVoice.cancel();
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
 // Отмена звука/таймера делает устаревшие callbacks бездействующими.
@@ -412,12 +365,12 @@ function createPlayback({ speak, stop, setTimer, clearTimer, onAdvance, isActive
   return Object.freeze({ cancel, schedule, play, isPending: () => pending });
 }
 
-    return { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech, createPlayback, preloadSpeech };
+    return { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech, createPlayback };
   })();
 
   modules["js/word-practice.js"] = (() => {
     const { checkAnswer, checkPinyin, makeElement, shuffle } = modules["js/utils.js"];
-    const { createPlayback, preloadSpeech, speakChinese, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
+    const { createPlayback, speakChinese, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
 
 function initializeWordPractice(dictionary) {
   function initializeMode(reverse = false) {
@@ -629,7 +582,6 @@ function initializeWordPractice(dictionary) {
     updateSoundButton();
     soundToggle.addEventListener('click', () => {
       soundEnabled = !soundEnabled;
-      if (soundEnabled) void preloadSpeech();
       updateSoundButton();
       if (pending) playback.schedule(soundEnabled, cards[index].item.char);
     });
@@ -726,7 +678,7 @@ function initializeWordPractice(dictionary) {
 
   modules["js/quiz.js"] = (() => {
     const { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } = modules["js/utils.js"];
-    const { makeSpeakButton, preloadSpeech, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
+    const { makeSpeakButton, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
 
 function initializeQuiz(dictionary) {
   let testQuestions = [];
@@ -1033,7 +985,6 @@ function initializeQuiz(dictionary) {
     if (!testSoundEnabled) {
       this.classList.add('muted');
     } else {
-      void preloadSpeech();
       this.classList.remove('muted');
     }
   });
@@ -1053,11 +1004,7 @@ function initializeQuiz(dictionary) {
 
   modules["js/hanzi.js"] = (() => {
     const { makeElement, shuffle } = modules["js/utils.js"];
-    const { createPlayback, preloadSpeech, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
-    const { createScriptLoader } = modules["js/external-script.js"];
-
-const loadPinyin = createScriptLoader('https://cdnjs.cloudflare.com/ajax/libs/pinyin-pro/3.29.4/index.js',
-  () => typeof window.pinyinPro?.pinyin === 'function' && window.pinyinPro);
+    const { createPlayback, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
 
 // === HANZI PRACTICE: ввод показанного иероглифа ===
 const HanziPractice = (() => {
@@ -1155,8 +1102,6 @@ function initializeHanziPractice(dictionary, names) {
   let composing = false;
   let lastCompositionEnd = -Infinity;
   let soundEnabled = false;
-  const startButton = element('start-btn');
-  let starting;
   const playback = HanziPractice.createPlayback({
     speak: speakChineseWithCallback,
     stop: stopSpeech,
@@ -1166,11 +1111,8 @@ function initializeHanziPractice(dictionary, names) {
     isActive: () => !document.hidden && section.classList.contains('active')
   });
 
-  function cancelStart() {
-    if (!starting) return;
-    starting = undefined;
-    startButton.disabled = false;
-    element('status').textContent = '';
+  function pool() { return HanziPractice.buildPool(dictionary, names, window.pinyinPro); }
+  function updateInfo() {
   }
   function updateSoundButton() {
     const button = element('sound-toggle');
@@ -1182,7 +1124,6 @@ function initializeHanziPractice(dictionary, names) {
     button.title = label;
   }
   function showStart() {
-    cancelStart();
     playback.cancel();
     round = null;
     composing = false;
@@ -1190,6 +1131,7 @@ function initializeHanziPractice(dictionary, names) {
     element('round').hidden = true;
     element('result').hidden = true;
     element('status').textContent = '';
+    updateInfo();
     if (section.contains(document.activeElement)) document.activeElement.blur();
   }
   function setHintVisible(visible) {
@@ -1246,16 +1188,8 @@ function initializeHanziPractice(dictionary, names) {
     element('prev-btn').disabled = round.index <= 0;
     if (focus && section.classList.contains('active')) element('answer').focus({ preventScroll: true });
   }
-  async function start() {
-    if (starting) return;
-    const request = {};
-    starting = request;
-    startButton.disabled = true;
-    element('status').textContent = 'Загружаю чтения иероглифов…';
-    const provider = await loadPinyin();
-    if (starting !== request) return;
-    cancelStart();
-    const { cards, total } = HanziPractice.buildPool(dictionary, names, provider);
+  function start() {
+    const { cards, total } = pool();
     const count = Number(element('count').value);
     if (total < count) {
       element('status').textContent = 'Для раунда нужно ' + count + ' разных иероглифов. Сейчас доступно: ' + total + '.';
@@ -1330,14 +1264,13 @@ function initializeHanziPractice(dictionary, names) {
   element('hint-toggle').addEventListener('click', () => setHintVisible(element('hint').hidden));
   element('next-btn').addEventListener('click', next);
   element('prev-btn').addEventListener('click', previous);
-  startButton.addEventListener('click', start);
+  element('start-btn').addEventListener('click', start);
   element('reset-btn').addEventListener('click', showStart);
   element('restart-btn').addEventListener('click', showStart);
   element('sound-toggle').addEventListener('click', () => {
     const wasPending = playback.isPending();
     playback.cancel();
     soundEnabled = !soundEnabled;
-    if (soundEnabled) void preloadSpeech();
     updateSoundButton();
     if (wasPending && round && round.attempts[round.index]) {
       playback.schedule(soundEnabled, round.current[round.index].char);
@@ -1359,15 +1292,10 @@ function initializeHanziPractice(dictionary, names) {
       if (event.isPrimary && event.button === 0 && document.activeElement === element('answer')) event.preventDefault();
     });
   }
-  function leave() {
-    cancelStart();
-    playback.cancel();
-  }
   document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
-    if (button.dataset.tab === 'tab10') void loadPinyin();
-    else leave();
+    if (button.dataset.tab === 'tab10') updateInfo(); else playback.cancel();
   }));
-  document.getElementById('back-to-sections').addEventListener('click', leave);
+  document.getElementById('back-to-sections').addEventListener('click', () => playback.cancel());
   document.addEventListener('visibilitychange', () => { if (document.hidden) playback.cancel(); });
   updateSoundButton();
   showStart();
@@ -1830,18 +1758,10 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
 
   const dictSearch = document.getElementById('dict-search');
   const dictEditStatus = document.getElementById('dict-edit-status');
-  const section = document.getElementById('tab6');
-  const sectionButton = document.querySelector('[data-tab="tab6"]');
   let wordEditor = null;
-  let resultsDirty = true;
-  let requestedEdit = null;
 
   function renderDictResults(results, focusWord, edit = false) {
-    if (wordEditor || !section.classList.contains('active')) {
-      resultsDirty = true;
-      return;
-    }
-    resultsDirty = false;
+    if (wordEditor) return;
     const container = document.getElementById('dict-results');
     if (results.length === 0) {
       container.innerHTML = '<div class="dict-empty">Ничего не найдено. Попробуйте другой запрос.</div>';
@@ -1894,19 +1814,6 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
     if (edit && editCard) openWordEditor(editCard.card, editCard.item, 'pinyin');
     else if (focusWord) (focusButton || dictSearch).focus({ preventScroll: true });
   }
-
-  // Navigation registers its handler first, so the section is already active here.
-  sectionButton.addEventListener('click', () => {
-    const word = requestedEdit;
-    requestedEdit = null;
-    if (wordEditor) return;
-    if (word) {
-      dictSearch.value = word.char;
-      renderDictResults(searchDictionary(word.char), word, true);
-    } else if (resultsDirty) {
-      renderDictResults(searchDictionary(dictSearch.value));
-    }
-  });
 
   dictSearch.addEventListener('input', (e) => {
     const results = searchDictionary(e.target.value);
@@ -2255,14 +2162,16 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   }
 
   return {
+    renderInitial: () => renderDictResults(dictionary),
     editWord(word) {
-      requestedEdit = word;
-      sectionButton.click();
+      document.querySelector('[data-tab="tab6"]').click();
+      if (wordEditor) return;
+      dictSearch.value = word.char;
+      renderDictResults(searchDictionary(word.char), word, true);
     },
     refresh(focusWord) {
       updateAddWordMatches();
-      if (wordEditor || !section.classList.contains('active')) resultsDirty = true;
-      else renderDictResults(searchDictionary(dictSearch.value), focusWord);
+      renderDictResults(searchDictionary(dictSearch.value), focusWord);
     }
   };
 }
@@ -3469,6 +3378,7 @@ function initializeApp(embeddedHskReference) {
   }
 
   store.initialize();
+  dictionaryUI.renderInitial();
   initializeNames(names);
   initializeQuiz(store.words);
   // После установки новой версии SW один раз загружаем актуальный комплект файлов.
