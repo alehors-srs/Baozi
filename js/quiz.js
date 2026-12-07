@@ -1,5 +1,5 @@
 import { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } from './utils.js';
-import { makeSpeakButton, speakChineseWithCallback, stopSpeech } from './speech.js';
+import { makeSpeakButton, preloadSpeech, speakChineseWithCallback, stopSpeech } from './speech.js';
 
 function initializeQuiz(dictionary) {
   let testQuestions = [];
@@ -306,6 +306,7 @@ function initializeQuiz(dictionary) {
     if (!testSoundEnabled) {
       this.classList.add('muted');
     } else {
+      void preloadSpeech();
       this.classList.remove('muted');
     }
   });
