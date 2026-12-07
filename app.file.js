@@ -2162,7 +2162,6 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   }
 
   return {
-    renderInitial: () => renderDictResults(dictionary),
     editWord(word) {
       document.querySelector('[data-tab="tab6"]').click();
       if (wordEditor) return;
@@ -3378,7 +3377,6 @@ function initializeApp(embeddedHskReference) {
   }
 
   store.initialize();
-  dictionaryUI.renderInitial();
   initializeNames(names);
   initializeQuiz(store.words);
   // После установки новой версии SW один раз загружаем актуальный комплект файлов.

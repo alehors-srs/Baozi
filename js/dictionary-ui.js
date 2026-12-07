@@ -455,7 +455,6 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   }
 
   return {
-    renderInitial: () => renderDictResults(dictionary),
     editWord(word) {
       document.querySelector('[data-tab="tab6"]').click();
       if (wordEditor) return;
