@@ -1,119 +1,233 @@
 import { makeElement } from './utils.js';
 import { createScriptLoader } from './external-script.js';
 
-const getResponsiveVoice = () => typeof window.responsiveVoice?.speak === 'function' && window.responsiveVoice;
-const preloadSpeech = createScriptLoader('https://code.responsivevoice.org/responsivevoice.js', getResponsiveVoice);
-let currentSpeech;
+const RATE = 0.72;
+const VOICE = 'Chinese Female';
+const START_TIMEOUT = 4000;
+const READY_TIMEOUT = 2000;
+const READY_EVENT = 'ResponsiveVoice_OnReady';
 
-function speakChinese(text) {
-  speakChineseWithCallback(text);
+function getResponsiveVoice() {
+  const voice = window.responsiveVoice;
+  if (typeof voice?.speak === 'function' && typeof voice.cancel === 'function') return voice;
 }
 
-function speakChineseWithCallback(text, onEnd) {
+const loadResponsiveVoice = createScriptLoader('https://code.responsivevoice.org/responsivevoice.js', getResponsiveVoice);
+
+// ResponsiveVoice can expose speak() before its voice mapping is ready.
+function isVoiceReady(voice) {
+  return voice && voice.rvsMapped !== false;
+}
+
+let loading;
+function preloadSpeech() {
+  const voice = getResponsiveVoice();
+  if (isVoiceReady(voice)) return Promise.resolve(voice);
+  if (!loading) {
+    loading = loadResponsiveVoice().then(loaded => {
+      if (!loaded || isVoiceReady(loaded)) return loaded;
+      // The legacy script registers a DOMContentLoaded handler when loaded after that event.
+      if (document.readyState === 'complete' && loaded.is_bundle === undefined) loaded.init?.();
+      if (isVoiceReady(loaded)) return loaded;
+      return new Promise(resolve => {
+        function finish() {
+          clearTimeout(timer);
+          window.removeEventListener(READY_EVENT, finish);
+          resolve(isVoiceReady(loaded) ? loaded : undefined);
+        }
+        const timer = setTimeout(finish, READY_TIMEOUT);
+        window.addEventListener(READY_EVENT, finish);
+      });
+    }).catch(() => undefined).finally(() => { loading = undefined; });
+  }
+  return loading;
+}
+
+let currentSpeech;
+
+function speakChinese(text, owner) {
+  return speakChineseWithCallback(text, undefined, owner);
+}
+
+function speakChineseWithCallback(text, onEnd, owner) {
   stopSpeech();
-  const speech = {};
+  const speech = { owner };
+  let attempt;
+  let timer;
   currentSpeech = speech;
-  const rate = 0.72;
+
+  function clearAttempt(cancelAudio) {
+    clearTimeout(timer);
+    const previous = attempt;
+    attempt = undefined;
+    if (cancelAudio && previous) {
+      try { previous.cancel(); } catch (_) {}
+    }
+  }
+  function cancel() {
+    if (currentSpeech !== speech) return;
+    currentSpeech = undefined;
+    clearAttempt(true);
+  }
+  speech.cancel = cancel;
+
   function finish() {
     if (currentSpeech !== speech) return;
     currentSpeech = undefined;
+    clearAttempt(false);
     onEnd?.();
   }
-  function speakResponsive(voice) {
-    speech.cancel = () => voice.cancel();
-    voice.speak(text, 'Chinese Female', { rate, onend: finish });
-  }
-  const voice = getResponsiveVoice();
-  if (voice) {
-    speakResponsive(voice);
-    return;
+
+  function play(start, stop, onFailure) {
+    const playing = { cancel: stop };
+    attempt = playing;
+    let started = false;
+    function failed() {
+      if (attempt !== playing) return;
+      clearAttempt(true);
+      if (started) finish();
+      else onFailure();
+    }
+    timer = setTimeout(failed, START_TIMEOUT);
+
+    function onStart() {
+      if (attempt !== playing || started) return;
+      started = true;
+      clearTimeout(timer);
+      timer = setTimeout(failed, Math.max(8000, text.length * 400));
+    }
+
+    let result;
+    try {
+      result = start({
+        rate: RATE,
+        onstart: onStart,
+        onend: () => { if (attempt === playing) finish(); },
+        onerror: failed
+      });
+    } catch (_) {
+      failed();
+      return;
+    }
+    if (result === false) failed();
   }
 
-  const loading = preloadSpeech();
-  if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
-    // Keep the first native utterance inside the initiating gesture on iOS.
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'zh-CN';
-    utterance.rate = rate;
-    utterance.onend = utterance.onerror = finish;
-    speech.cancel = () => speechSynthesis.cancel();
-    speechSynthesis.speak(utterance);
+  function speakNative() {
+    const { speechSynthesis, SpeechSynthesisUtterance } = window;
+    if (!speechSynthesis || !SpeechSynthesisUtterance) {
+      finish();
+      return;
+    }
+    play(options => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'zh-CN';
+      Object.assign(utterance, options);
+      speechSynthesis.speak(utterance);
+    }, () => speechSynthesis.cancel(), finish);
+  }
+
+  function speakResponsive(voice) {
+    let options;
+    play(callbacks => {
+      options = callbacks;
+      // Section controls can suppress the mouse event used by the vendor's gesture hook.
+      if (voice.rvsMapped === true && !voice.click_event_detected && window.navigator?.userActivation?.isActive) {
+        voice.clickEvent?.();
+      }
+      return voice.speak(text, VOICE, options);
+    }, () => {
+      // A mobile permission prompt can replay its queued request even after cancel().
+      if (voice.scheduledSpeak?.parameters === options) voice.scheduledSpeak = null;
+      voice.cancel();
+    }, speakNative);
+  }
+
+  const voice = getResponsiveVoice();
+  if (isVoiceReady(voice)) {
+    speakResponsive(voice);
   } else {
-    loading.then(loadedVoice => {
+    preloadSpeech().then(loaded => {
       if (currentSpeech !== speech) return;
-      if (loadedVoice) speakResponsive(loadedVoice);
-      else finish();
+      if (loaded) speakResponsive(loaded);
+      else speakNative();
     });
   }
+  return cancel;
 }
 
-function makeSpeakButton(text, className) {
+function makeSpeakButton(text, className, play = speakChinese) {
   const button = makeElement('button', className, '🔊');
   button.type = 'button';
   button.setAttribute('aria-label', 'Прослушать слово');
-  button.addEventListener('click', () => speakChinese(text));
+  button.addEventListener('click', () => play(text, button));
   return button;
 }
 
-function stopSpeech() {
-  const speech = currentSpeech;
-  currentSpeech = undefined;
-  speech?.cancel?.();
+function stopSpeech(container) {
+  if (!container || (currentSpeech?.owner && container.contains(currentSpeech.owner))) {
+    currentSpeech?.cancel();
+  }
 }
 
-// Отмена звука/таймера делает устаревшие callbacks бездействующими.
-function createPlayback({ speak, stop, setTimer, clearTimer, onAdvance, isActive }) {
-  let version = 0, timer = null, pending = false, ownsAudio = false;
+function createPlayback({
+  speak = speakChineseWithCallback, setTimer = setTimeout, clearTimer = clearTimeout,
+  onAdvance, isActive, feedbackDelay = 1005, afterSpeechDelay = 505
+}) {
+  let audio;
+  let transition;
+
   function stopAudio() {
-    if (!ownsAudio) return;
-    ownsAudio = false;
-    try { stop(); } catch (_) {}
+    const previous = audio;
+    audio = undefined;
+    previous?.cancel?.();
   }
+
   function cancel() {
-    version++;
-    if (timer !== null) clearTimer(timer);
-    timer = null;
-    pending = false;
+    if (transition) clearTimer(transition.timer);
+    transition = undefined;
     stopAudio();
   }
+
+  function queueAdvance(request, delay) {
+    request.timer = setTimer(() => {
+      if (transition !== request) return;
+      transition = undefined;
+      if (isActive()) onAdvance();
+    }, delay);
+  }
+
+  function playAudio(char, onEnd) {
+    stopAudio();
+    const request = {};
+    audio = request;
+    function done() {
+      if (audio !== request) return;
+      audio = undefined;
+      onEnd?.();
+    }
+    request.cancel = speak(char, done);
+  }
+
   function schedule(enabled, char) {
     cancel();
-    const current = version;
-    pending = true;
-    function advanceWhenVisible() {
-      if (current !== version || !pending) return;
-      pending = false;
-      timer = null;
-      if (isActive()) onAdvance();
-    }
-    if (!enabled) { timer = setTimer(advanceWhenVisible, 1005); return; }
-    let finished = false;
-    function done() {
-      if (finished || current !== version) return;
-      finished = true;
-      if (timer !== null) clearTimer(timer);
-      stopAudio();
-      timer = setTimer(advanceWhenVisible, 505);
-    }
-    ownsAudio = true;
-    timer = setTimer(done, 8000);
-    try { speak(char, done); } catch (_) { done(); }
+    const request = { enabled };
+    transition = request;
+    if (enabled) playAudio(char, () => queueAdvance(request, afterSpeechDelay));
+    else queueAdvance(request, feedbackDelay);
   }
-  function play(char) {
-    cancel();
-    const current = version;
-    ownsAudio = true;
-    timer = setTimer(() => { if (current === version) cancel(); }, 8000);
-    try {
-      speak(char, () => {
-        if (current !== version) return;
-        if (timer !== null) clearTimer(timer);
-        timer = null;
-        ownsAudio = false;
-      });
-    } catch (_) { cancel(); }
+
+  function play(char, preserveAdvance = false) {
+    if (!preserveAdvance) cancel();
+    const request = transition;
+    if (request?.enabled) {
+      clearTimer(request.timer);
+      playAudio(char, () => queueAdvance(request, afterSpeechDelay));
+    } else {
+      playAudio(char);
+    }
   }
-  return Object.freeze({ cancel, schedule, play, isPending: () => pending });
+
+  return Object.freeze({ cancel, schedule, play, isPending: () => !!transition });
 }
 
 export { speakChinese, speakChineseWithCallback, makeSpeakButton, stopSpeech, createPlayback, preloadSpeech };

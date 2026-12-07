@@ -108,58 +108,166 @@ class CommonCodeTests(unittest.TestCase):
 
 
 
-    def test_lazy_voice_load_does_not_repeat_or_advance_cancelled_speech(self):
+    def test_voice_priority_readiness_retry_and_cancellation(self):
         script = r"""
 import assert from 'node:assert/strict';
 import { preloadSpeech, speakChineseWithCallback, stopSpeech } from './js/speech.js';
 
-const scripts = [];
+const scripts = [], native = [], responsive = [];
+globalThis.document = {
+  readyState: 'complete',
+  createElement: () => ({ remove() { this.removed = true; } }),
+  head: { appendChild: script => scripts.push(script) }
+};
+globalThis.window = new EventTarget();
+window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+window.speechSynthesis = {
+  speak: utterance => native.push(utterance),
+  cancel: () => native.at(-1).onerror()
+};
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const completed = [];
+const say = text => speakChineseWithCallback(text, () => completed.push(text));
+
+assert.equal(scripts.length, 0);
+say('first');
+const firstLoad = preloadSpeech();
+assert.equal(preloadSpeech(), firstLoad);
+assert.equal(scripts.length, 1);
+assert.equal(native.length, 0);
+scripts[0].onerror();
+await flush();
+assert.equal(scripts[0].removed, true);
+assert.equal(native[0].text, 'first');
+assert.equal(native[0].rate, 0.72);
+assert.equal(native[0].lang, 'zh-CN');
+native[0].onend();
+native[0].onerror();
+
+say('cancelled during load')();
+say('second');
+const retry = preloadSpeech();
+assert.equal(scripts.length, 2);
+let initializations = 0;
+const voice = window.responsiveVoice = {
+  rvsMapped: false,
+  init() { initializations++; this.is_bundle = false; },
+  speak: (text, name, options) => responsive.push({ text, name, options }),
+  cancel: () => responsive.at(-1).options.onend()
+};
+scripts[1].onload();
+await flush();
+assert.equal(initializations, 1);
+assert.equal(responsive.length, 0);
+assert.equal(native.length, 1);
+assert.equal(preloadSpeech(), retry);
+voice.rvsMapped = true;
+window.dispatchEvent(new Event('ResponsiveVoice_OnReady'));
+await flush();
+assert.deepEqual(responsive.map(call => call.text), ['second']);
+assert.equal(responsive[0].name, 'Chinese Female');
+assert.equal(responsive[0].options.rate, 0.72);
+responsive[0].options.onend();
+responsive[0].options.onend();
+assert.equal(native.length, 1);
+
+say('warm');
+assert.equal(responsive[1].text, 'warm'); // synchronous, within the gesture
+const cancelled = responsive[1].options;
+voice.scheduledSpeak = { parameters: cancelled };
+stopSpeech();
+assert.equal(voice.scheduledSpeak, null);
+cancelled.onend();
+cancelled.onerror();
+assert.deepEqual(completed, ['first', 'second']);
+assert.equal(native.length, 1);
+"""
+        subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT, check=True)
+
+    def test_voice_error_and_timeout_allow_the_round_to_advance(self):
+        script = r"""
+import assert from 'node:assert/strict';
+import { createPlayback, preloadSpeech, speakChineseWithCallback } from './js/speech.js';
+
+let serial = 0, advanced = 0, active;
+const timers = new Map(), native = [], responsive = [], scripts = [];
+globalThis.setTimeout = (fn, delay) => { timers.set(++serial, { fn, delay }); return serial; };
+globalThis.clearTimeout = timer => timers.delete(timer);
+function run(delay) {
+  const entry = [...timers].find(([, timer]) => timer.delay === delay);
+  assert(entry, 'missing timer ' + delay);
+  timers.delete(entry[0]);
+  entry[1].fn();
+}
+const flush = () => new Promise(resolve => setImmediate(resolve));
 globalThis.document = {
   createElement: () => ({ remove() { this.removed = true; } }),
   head: { appendChild: script => scripts.push(script) }
 };
-globalThis.window = {};
-globalThis.SpeechSynthesisUtterance = window.SpeechSynthesisUtterance =
-  class { constructor(text) { this.text = text; } };
-const native = [];
-const responsive = [];
-globalThis.speechSynthesis = window.speechSynthesis = {
-  speak: utterance => native.push(utterance),
-  cancel: () => native.at(-1).onerror()
+const voice = {
+  speak(text, name, options) {
+    assert(!active);
+    active = 'responsive';
+    responsive.push(options);
+    if (text === 'throw') throw new Error('unavailable');
+    if (text === 'reject') return false;
+  },
+  cancel() {
+    assert.equal(active, 'responsive');
+    active = undefined;
+    responsive.at(-1).onerror();
+  }
 };
-let completions = 0;
-const done = () => completions++;
-
-speakChineseWithCallback('first', done);
-const firstLoad = preloadSpeech();
-assert.equal(preloadSpeech(), firstLoad);
-assert.equal(scripts.length, 1);
-assert.equal(native[0].rate, 0.72);
-scripts[0].onerror();
-await firstLoad;
-assert.equal(scripts[0].removed, true);
-
-speakChineseWithCallback('second', done);
-const retry = preloadSpeech();
-assert.equal(scripts.length, 2);
-assert.deepEqual(native.map(utterance => utterance.text), ['first', 'second']);
-assert.equal(completions, 0);
-window.responsiveVoice = {
-  speak: (text, voice, options) => responsive.push({ text, voice, options }),
-  cancel: () => responsive.at(-1).options.onend()
+globalThis.window = {
+  SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+  speechSynthesis: {
+    speak(utterance) { assert(!active); active = 'native'; native.push(utterance); },
+    cancel() { assert.equal(active, 'native'); active = undefined; native.at(-1).onerror(); }
+  }
 };
-scripts[1].onload();
-await retry;
-assert.equal(responsive.length, 0);
-native[1].onend();
-assert.equal(completions, 1);
+const playback = createPlayback({ onAdvance: () => advanced++, isActive: () => true });
+playback.schedule(true, 'offline');
+assert.deepEqual([...timers.values()].map(timer => timer.delay), [5000]);
+const load = preloadSpeech();
+run(5000);
+await load;
+await flush();
+assert(scripts[0].removed);
+assert.equal(native.length, 1);
+native.at(-1).onerror();
+run(505);
+assert.equal(advanced, 1);
 
-speakChineseWithCallback('third', done);
-assert.equal(responsive[0].text, 'third');
-assert.equal(responsive[0].options.rate, 0.72);
-stopSpeech();
-responsive[0].options.onend();
-assert.equal(completions, 1);
+window.responsiveVoice = voice;
+for (const text of ['throw', 'reject', 'error', 'never starts']) {
+  playback.schedule(true, text);
+  const attempt = responsive.at(-1);
+  if (text === 'error') attempt.onerror();
+  if (text === 'never starts') run(4000);
+  assert.equal(active, 'native');
+  assert.equal(native.at(-1).text, text);
+  attempt.onend(); attempt.onerror();
+  assert.equal(timers.size, 1);
+  run(4000); // The native engine can also fail to dispatch events.
+  run(505);
+}
+assert.equal(advanced, 5);
+
+playback.schedule(true, 'started without end');
+responsive.at(-1).onstart();
+run(8000);
+run(505);
+assert.equal(advanced, 6);
+assert.equal(native.length, 5); // Sound already started, so no second reading.
+
+let completed = 0;
+delete window.responsiveVoice;
+delete window.speechSynthesis;
+speakChineseWithCallback('neither provider', () => completed++);
+scripts.at(-1).onerror();
+await flush();
+assert.equal(completed, 1);
+assert.equal(timers.size, 0);
 """
         subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT, check=True)
 
@@ -271,7 +379,7 @@ assert.equal(round.mainResults.filter(a => a.correct).length, 9);
 let serial=0, advances=0, stops=0, active=true;
 const timers = new Map(), spoken=[];
 const playback = p.createPlayback({
- speak(char, end) { spoken.push({char,end}); }, stop() { stops++; },
+ speak(char, end) { spoken.push({char,end}); return () => stops++; },
  setTimer(fn,ms) { const id=++serial; timers.set(id,{fn,ms}); return id; },
  clearTimer(id) { timers.delete(id); }, onAdvance() { advances++; }, isActive() { return active; }
 });
@@ -294,9 +402,8 @@ run(1005);
 assert.equal(advances,2);
 playback.schedule(true,'我');
 const staleEnd=spoken.at(-1).end;
-const staleTimeout=[...timers.values()][0].fn;
 playback.cancel(); // previous/reset/section exit invalidates both callbacks
-staleEnd(); staleTimeout();
+staleEnd();
 assert.equal(timers.size,0);
 assert.equal(advances,2);
 playback.schedule(true,'他');
@@ -312,7 +419,12 @@ spoken.at(-1).end();
 assert.equal(timers.size,0);
 assert.equal(advances,3);
 playback.schedule(true,'人');
-run(8000); // speech API without an onend callback cannot stall the round
+const interrupted = spoken.at(-1).end;
+playback.play('人', true); // Words can replay while keeping the scheduled transition.
+interrupted();
+assert(playback.isPending());
+assert.equal(timers.size,0);
+spoken.at(-1).end();
 run(505);
 assert.equal(advances,4);
 playback.schedule(true,'天');
@@ -321,7 +433,7 @@ spoken.at(-1).end(); run(505);
 assert.equal(advances,4); // a hidden section never advances
 let syncAdvances=0;
 const sync=p.createPlayback({
- speak(c,end){ end(); },stop(){},setTimer(fn,ms){const id=++serial;timers.set(id,{fn,ms});return id;},
+ speak(c,end){ end(); },setTimer(fn,ms){const id=++serial;timers.set(id,{fn,ms});return id;},
  clearTimer(id){timers.delete(id);},onAdvance(){syncAdvances++;},isActive(){return true;}
 });
 sync.schedule(true,'大');run(505);assert.equal(syncAdvances,1);

@@ -1,6 +1,6 @@
 import { readConfig } from './js/config.js';
 import { initializeNavigation } from './js/navigation.js';
-import { speakChinese } from './js/speech.js';
+import { speakChinese, stopSpeech } from './js/speech.js';
 import { initializeWordPractice } from './js/word-practice.js';
 import { initializeQuiz } from './js/quiz.js';
 import { initializeHanziPractice } from './js/hanzi.js';
@@ -70,7 +70,7 @@ function initializeApp(embeddedHskReference) {
     else window.addEventListener('load', register, { once: true });
   }
   initializeHanziPractice(store.words, names);
-  initializeSentences({ config, snapshot: window.TrainerDictionary.snapshot, speakChinese });
+  initializeSentences({ config, snapshot: window.TrainerDictionary.snapshot, speakChinese, stopSpeech });
 }
 
 initializeApp(/* __EMBEDDED_HSK_VOCAB__ */);

@@ -191,7 +191,7 @@ const dependencies = {
   initializeDictionaryUI: () => ({ refresh: noop, renderInitial: noop }),
   initializeDictionaryPhoto: () => ({ updateDuplicates: noop }),
   initializeNavigation: noop, initializeWordPractice: noop, initializeNames: noop,
-  initializeQuiz: noop, initializeHanziPractice: noop, initializeSentences: noop, speakChinese: noop
+  initializeQuiz: noop, initializeHanziPractice: noop, initializeSentences: noop, speakChinese: noop, stopSpeech: noop
 };
 const app = fs.readFileSync('app.js', 'utf8').replace(/^import .*;$/gm, '');
 vm.runInNewContext(app, dependencies);
@@ -445,6 +445,145 @@ const [url, init] = requests.at(-1);
 assert.equal(url.href, 'https://worker.example/dictionary/photo');
 assert.strictEqual(init.signal, signal);
 assert.deepEqual(JSON.parse(init.body), { site: 'chinese-quiz', image: 'image-data' });
+""")
+
+    def test_word_round_audio_in_both_directions(self):
+        self.run_js(r"""
+import assert from 'node:assert/strict';
+import { initializeWordPractice } from './js/word-practice.js';
+
+class Element extends EventTarget {
+  children = [];
+  classList = { toggle() {}, remove() {} };
+  attributes = new Map();
+  style = {};
+  append(...nodes) {
+    for (const node of nodes) { node.parentElement = this; this.children.push(node); }
+  }
+  appendChild(node) { this.append(node); }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  removeAttribute(name) { this.attributes.delete(name); }
+  querySelector(selector) { return this.children.find(node => '.' + node.className === selector); }
+  getClientRects() { return this.hidden || this.parentElement?.hidden ? [] : [1]; }
+  click() { this.dispatchEvent(new Event('click')); }
+  focus() { document.activeElement = this; }
+}
+
+const elements = new Map();
+function byId(id) {
+  if (!elements.has(id)) elements.set(id, Object.assign(new Element(), { id }));
+  return elements.get(id);
+}
+globalThis.document = Object.assign(new EventTarget(), {
+  createElement: () => new Element(), getElementById: byId, hidden: false
+});
+globalThis.window = new EventTarget();
+const dictionary = ['你', '好', '茶', '猫'].map((char, index) => ({
+  char, pinyin: ['nǐ', 'hǎo', 'chá', 'māo'][index],
+  translation: ['ты', 'хорошо', 'чай', 'кошка'][index]
+}));
+const spoken = [];
+let active;
+window.responsiveVoice = {
+  speak(char, name, callbacks) {
+    assert(!active);
+    active = { char, ...callbacks };
+    spoken.push(active);
+    active.onstart();
+  },
+  cancel() {
+    const previous = active;
+    active = undefined;
+    previous?.onerror();
+  }
+};
+function end() {
+  const previous = active;
+  active = undefined;
+  previous.onend();
+}
+const timers = new Map();
+let serial = 0;
+globalThis.setTimeout = (fn, delay) => { timers.set(++serial, { fn, delay }); return serial; };
+globalThis.clearTimeout = id => timers.delete(id);
+function tick(delay) {
+  const entry = [...timers].find(([, timer]) => timer.delay === delay);
+  assert(entry, 'missing timer ' + delay);
+  timers.delete(entry[0]);
+  entry[1].fn();
+}
+
+for (const suffix of ['', '2']) {
+  byId('quiz-round' + suffix).append(byId('quiz' + suffix), byId('result-banner' + suffix));
+  byId('quiz-count' + suffix).value = '10';
+  byId('quiz-pool' + suffix).value = 'all';
+}
+const practice = initializeWordPractice(dictionary);
+practice.showStart('');
+practice.showStart('2');
+
+for (const suffix of ['', '2']) {
+  const playCount = spoken.length;
+  const quiz = byId('quiz' + suffix);
+  const [progress, navigation, card] = quiz.children;
+  const [toggle, , next] = navigation.children;
+  const [top, body] = card.children;
+  const [prompt, speaker] = top.children;
+  const [input, { children: [check] }] = body.children;
+  const start = byId('quiz-start-btn' + suffix);
+  const restart = byId('new-btn' + suffix);
+  const item = () => dictionary.find(word =>
+    (suffix ? word.translation : word.char) === prompt.textContent);
+  const answer = () => { input.value = suffix ? item().char : item().translation; check.click(); };
+
+  assert.equal(toggle.attributes.get('aria-pressed'), 'false');
+  start.click();
+  answer();
+  assert.equal(spoken.length, playCount);
+  tick(1005);
+  assert.equal(progress.textContent, 'Слово 2 из 4');
+  restart.click();
+  start.click();
+
+  speaker.click();
+  assert.equal(active.char, item().char);
+  end();
+  assert.equal(timers.size, 0);
+  toggle.click();
+  assert.equal(spoken.length, playCount + 1);
+
+  const heard = [];
+  for (let index = 0; index < dictionary.length; index++) {
+    const count = spoken.length;
+    const char = item().char;
+    assert.equal(progress.textContent, 'Слово ' + (index + 1) + ' из 4');
+    answer();
+    assert.equal(spoken.length, count + 1);
+    assert.equal(active.char, char);
+    heard.push(char);
+    if (index === 0) {
+      const old = active;
+      speaker.click();
+      old.onend();
+      assert.equal(timers.size, 1); // only the replay's completion watchdog
+    }
+    if (index === 1) {
+      const old = active;
+      next.click();
+      old.onend();
+      assert.equal(active, undefined);
+      assert.equal(timers.size, 0);
+    } else {
+      end();
+      assert.equal(progress.textContent, 'Слово ' + (index + 1) + ' из 4');
+      tick(505);
+    }
+  }
+  assert.equal(new Set(heard).size, 4);
+  assert.equal(quiz.hidden, true);
+  assert.equal(timers.size, 0);
+}
 """)
 
     def test_build_paths_and_service_worker_update_are_release_consistent(self):

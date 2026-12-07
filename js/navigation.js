@@ -1,3 +1,7 @@
+import { preloadSpeech, stopSpeech } from './speech.js';
+
+const SPEAKING_SECTIONS = new Set(['tab-words', 'tab7', 'tab10', 'tab6', 'tab8', 'tab9']);
+
 function initializeNavigation(wordPractice) {
   // Подгоняем названия по ширине после загрузки шрифта и изменения экрана.
   const home = document.getElementById('home');
@@ -47,8 +51,12 @@ function initializeNavigation(wordPractice) {
   let lastSectionButton = null;
   let activeWordPanel;
 
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopSpeech(); });
+  window.addEventListener('pagehide', () => stopSpeech());
+
   backToSectionsButton.addEventListener('click', () => {
     wordPractice.pause();
+    stopSpeech();
     document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
       section.classList.remove('active');
     });
@@ -67,6 +75,8 @@ function initializeNavigation(wordPractice) {
     tab.addEventListener('click', () => {
       const sectionId = tab.dataset.tab;
       if (sectionId !== 'tab-words') wordPractice.pause();
+      if (tab !== lastSectionButton) stopSpeech();
+      if (SPEAKING_SECTIONS.has(sectionId)) void preloadSpeech();
 
       document.querySelectorAll('.tab').forEach(button => {
         const selected = button === tab;
