@@ -50,7 +50,6 @@ function initializeApp(embeddedHskReference) {
   }
 
   store.initialize();
-  dictionaryUI.renderInitial();
   initializeNames(names);
   initializeQuiz(store.words);
   // После установки новой версии SW один раз загружаем актуальный комплект файлов.

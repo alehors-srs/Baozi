@@ -8,7 +8,7 @@ import re
 
 MODULE_FILES = (
     'app.js', 'sentences.js',
-    'js/config.js', 'js/utils.js', 'js/navigation.js', 'js/speech.js',
+    'js/config.js', 'js/utils.js', 'js/navigation.js', 'js/external-script.js', 'js/speech.js',
     'js/word-practice.js', 'js/quiz.js', 'js/hanzi.js', 'js/names.js',
     'js/dictionary-store.js', 'js/sheets-api.js', 'js/dictionary-ui.js',
     'js/dictionary-photo.js', 'js/ai-api.js', 'js/hsk-stats.js',

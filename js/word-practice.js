@@ -1,5 +1,5 @@
 import { checkAnswer, checkPinyin, makeElement, shuffle } from './utils.js';
-import { createPlayback, speakChinese, speakChineseWithCallback, stopSpeech } from './speech.js';
+import { createPlayback, preloadSpeech, speakChinese, speakChineseWithCallback, stopSpeech } from './speech.js';
 
 function initializeWordPractice(dictionary) {
   function initializeMode(reverse = false) {
@@ -211,6 +211,7 @@ function initializeWordPractice(dictionary) {
     updateSoundButton();
     soundToggle.addEventListener('click', () => {
       soundEnabled = !soundEnabled;
+      if (soundEnabled) void preloadSpeech();
       updateSoundButton();
       if (pending) playback.schedule(soundEnabled, cards[index].item.char);
     });
