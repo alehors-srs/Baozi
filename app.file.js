@@ -455,6 +455,8 @@ function initializeWordPractice(dictionary) {
 
     let cards = [];
     let index = 0;
+    let firstPassResults = [];
+    let reinforcing = false;
     let soundEnabled = false;
     let pending = false;
     let composing = false;
@@ -516,7 +518,8 @@ function initializeWordPractice(dictionary) {
 
     function renderCard(focusInput) {
       const { item } = cards[index];
-      progress.textContent = 'Слово ' + (index + 1) + ' из ' + cards.length;
+      progress.textContent = (reinforcing ? 'Закрепление ошибок · ' : '') +
+        'Слово ' + (index + 1) + ' из ' + cards.length;
       prompt.textContent = reverse ? item.translation : item.char;
       hint.textContent = reverse
         ? 'Пиньинь: ' + item.pinyin + ' | Иероглиф: ' + item.char
@@ -544,7 +547,8 @@ function initializeWordPractice(dictionary) {
 
     function finish() {
       quiz.hidden = true;
-      showQuizResults(cards.map(({ attempt }) => attempt), banner);
+      showQuizResults(firstPassResults, banner);
+      if (reinforcing) banner.textContent += ' · Закрепление завершено';
       restart.className = 'test-restart-btn';
       restart.focus({ preventScroll: true });
     }
@@ -554,8 +558,18 @@ function initializeWordPractice(dictionary) {
       pause();
       pending = false;
       index++;
-      if (index === cards.length) finish();
-      else renderCard(true);
+      if (index === cards.length) {
+        if (!reinforcing) firstPassResults = cards.map(({ attempt }) => attempt);
+        const mistakes = cards.filter(({ attempt }) => !attempt.correct);
+        if (!mistakes.length) {
+          finish();
+          return;
+        }
+        reinforcing = true;
+        cards = shuffle(mistakes).map(({ item }) => createCard(item));
+        index = 0;
+      }
+      renderCard(true);
     }
 
     function goBack() {
@@ -573,6 +587,8 @@ function initializeWordPractice(dictionary) {
       pending = false;
       cards = [];
       index = 0;
+      firstPassResults = [];
+      reinforcing = false;
       composing = false;
       lastCompositionEnd = -Infinity;
       input.value = '';
@@ -592,6 +608,10 @@ function initializeWordPractice(dictionary) {
       element('quiz-start').hidden = false;
     }
 
+    function createCard(item) {
+      return { item, draft: '', hintOpen: false, attempt: null };
+    }
+
     function start() {
       const requestedCount = Number(element('quiz-count').value);
       const count = [10, 25, 50].includes(requestedCount) ? requestedCount : 10;
@@ -603,7 +623,7 @@ function initializeWordPractice(dictionary) {
       }
       startStatus.textContent = '';
       cards = shuffle(pool).slice(0, Math.min(count, pool.length))
-        .map(item => ({ item, draft: '', hintOpen: false, attempt: null }));
+        .map(createCard);
       element('quiz-start').hidden = true;
       element('quiz-round').hidden = false;
       restart.className = 'test-restart-during';
