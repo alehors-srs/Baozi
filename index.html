@@ -157,12 +157,24 @@
 
 <!-- TAB 6: Словарь -->
 <div class="tab-content" id="tab6">
-  <p class="dictionary-count" id="dictionary-count" data-dictionary-record-count role="status"></p>
-  <p class="subtitle">Поиск по иероглифам, пиньиню и русским словам</p>
+  <div class="dictionary-panel" id="dictionary-main">
+    <p class="dictionary-count" id="dictionary-count" data-dictionary-record-count role="status"></p>
+    <p class="subtitle">Поиск по иероглифам, пиньиню и русским словам</p>
+    <div class="ai-practice-switch dictionary-panel-switch" role="group" aria-label="Добавление слов">
+      <button type="button" class="test-btn" aria-controls="dictionary-add-word">Добавить новое слово</button>
+      <button type="button" class="test-btn" aria-controls="dictionary-add-photo">Добавить по фото</button>
+    </div>
+    <div class="dict-search-wrap">
+      <h3 class="dictionary-heading">Поиск по словарю</h3>
+      <input type="text" class="dict-search-input" id="dict-search" placeholder="Введите иероглиф, пиньинь или русское слово…">
+    </div>
+    <div id="dict-edit-status" class="add-status success dict-edit-status" role="status"></div>
+    <div class="dict-results" id="dict-results"></div>
+  </div>
 
-  <!-- Add word form -->
-  <div class="add-word-section">
-    <h3 class="dictionary-heading">Добавить новое слово</h3>
+  <section class="dictionary-panel add-word-section" id="dictionary-add-word" aria-labelledby="dictionary-add-word-title" hidden>
+    <button type="button" class="back-to-sections" aria-controls="dictionary-main">← К словарю</button>
+    <h3 class="dictionary-heading" id="dictionary-add-word-title">Добавить новое слово</h3>
     <div class="add-word-form">
       <div class="add-word-row">
         <input type="text" id="add-char" placeholder="Введите иероглиф(ы) или русское слово…" autocomplete="off">
@@ -193,10 +205,11 @@
         </div>
       </div>
     </div>
-  </div>
+  </section>
 
-  <details class="add-word-section dictionary-photo">
-    <summary class="dictionary-heading">Добавить слова по фото</summary>
+  <section class="dictionary-panel add-word-section dictionary-photo" id="dictionary-add-photo" aria-labelledby="dictionary-add-photo-title" hidden>
+    <button type="button" class="back-to-sections" aria-controls="dictionary-main">← К словарю</button>
+    <h3 class="dictionary-heading" id="dictionary-add-photo-title">Добавить слова по фото</h3>
     <div class="add-word-form">
       <label for="dictionary-photo-file">Фото или скриншот словаря</label>
       <input id="dictionary-photo-file" type="file"
@@ -216,14 +229,7 @@
       </form>
       <p id="dictionary-photo-save-status" class="add-status" role="status"></p>
     </div>
-  </details>
-
-  <div class="dict-search-wrap">
-    <h3 class="dictionary-heading">Поиск по словарю</h3>
-    <input type="text" class="dict-search-input" id="dict-search" placeholder="Введите иероглиф, пиньинь или русское слово…">
-  </div>
-  <div id="dict-edit-status" class="add-status success dict-edit-status" role="status"></div>
-  <div class="dict-results" id="dict-results"></div>
+  </section>
 </div>
 
 <!-- TAB 8: Имена -->

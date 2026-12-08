@@ -54,8 +54,29 @@ function initializeNavigation(wordPractice) {
   const initializedSections = new Set();
   const sectionNavigation = document.getElementById('section-navigation');
   const backToSectionsButton = document.getElementById('back-to-sections');
+  const dictionaryMain = document.getElementById('dictionary-main');
+  const dictionaryPanels = document.querySelectorAll('#tab6 > .dictionary-panel');
   let lastSectionButton = null;
   let activeWordPanel;
+
+  function showDictionaryPanel(visiblePanel) {
+    dictionaryPanels.forEach(panel => { panel.hidden = panel !== visiblePanel; });
+  }
+
+  dictionaryMain.querySelectorAll('.dictionary-panel-switch button').forEach(button => {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    const backButton = panel.querySelector('[aria-controls="dictionary-main"]');
+    button.addEventListener('click', () => {
+      showDictionaryPanel(panel);
+      backButton.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+    backButton.addEventListener('click', () => {
+      showDictionaryPanel(dictionaryMain);
+      button.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+  });
 
   backToSectionsButton.addEventListener('click', () => {
     wordPractice.pause();
@@ -89,6 +110,7 @@ function initializeNavigation(wordPractice) {
       });
 
       if (sectionId === 'tab-words') wordPractice.resume(activeWordPanel);
+      if (sectionId === 'tab6') showDictionaryPanel(dictionaryMain);
       lastSectionButton = tab;
       home.hidden = true;
       sectionNavigation.hidden = false;

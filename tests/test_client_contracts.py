@@ -31,6 +31,80 @@ class ClientContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_dictionary_navigation_preserves_panels_and_resets_on_section_entry(self):
+        self.run_js(r"""
+import assert from 'node:assert/strict';
+import { initializeNavigation } from './js/navigation.js';
+
+class Element extends EventTarget {
+  controls = new Map();
+  attributes = new Map();
+  classList = { toggle() {}, remove() {}, add() {} };
+  hidden = false;
+  click() { this.dispatchEvent(new Event('click')); }
+  focus() { focused = this; }
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  getAttribute(name) { return this.attributes.get(name); }
+  querySelector(selector) { return this.controls.get(selector); }
+  querySelectorAll(selector) { return this.controls.get(selector) || []; }
+}
+
+let focused;
+const formIds = ['dictionary-add-word', 'dictionary-add-photo'];
+const ids = [
+  'home', 'section-navigation', 'back-to-sections', 'tab6', 'dictionary-main',
+  ...formIds, 'page-scroll-up', 'page-scroll-down'
+];
+const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
+const main = elements['dictionary-main'];
+const panels = [main, ...formIds.map(id => elements[id])];
+const openButtons = formIds.map(id => {
+  const open = new Element();
+  open.setAttribute('aria-controls', id);
+  const panel = elements[id];
+  panel.controls.set('[aria-controls="dictionary-main"]', new Element());
+  panel.hidden = true;
+  return open;
+});
+main.controls.set('.dictionary-panel-switch button', openButtons);
+const tab = Object.assign(new Element(), { dataset: { tab: 'tab6' } });
+globalThis.document = {
+  getElementById: id => elements[id],
+  querySelector: () => new Element(),
+  querySelectorAll: selector => ({
+    '.tab': [tab],
+    '.tab-content:not(.word-panel)': [elements.tab6],
+    '#tab6 > .dictionary-panel': panels
+  })[selector] || []
+};
+globalThis.window = Object.assign(new EventTarget(), { scrollTo() {} });
+initializeNavigation({ pause() {} });
+
+const visible = panel => assert.deepEqual(panels.filter(panel => !panel.hidden), [panel]);
+tab.click();
+visible(main);
+for (const [index, button] of openButtons.entries()) {
+  const panel = panels[index + 1];
+  const back = panel.querySelector('[aria-controls="dictionary-main"]');
+  button.click();
+  visible(panel);
+  assert.equal(focused, back);
+  const draft = new Element();
+  panel.controls.set('draft', draft);
+
+  back.click();
+  visible(main);
+  assert.equal(focused, button);
+  button.click();
+  assert.equal(panel.querySelector('draft'), draft);
+  elements['back-to-sections'].click();
+  assert.equal(elements.home.hidden, false);
+  tab.click(); // HSK's edit action uses the same programmatic click.
+  visible(main);
+  assert.equal(panel.querySelector('draft'), draft);
+}
+""")
+
     def test_dictionary_reference_snapshot_duplicates_and_stale_refresh(self):
         self.run_js(r"""
 import assert from 'node:assert/strict';

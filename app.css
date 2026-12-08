@@ -389,11 +389,7 @@
   /* Add word section */
   .add-word-section { max-width: 700px; width: 100%; margin: 0 auto 28px; background: #fff; border-radius: 14px; padding: 22px 26px; box-shadow: 0 2px 8px rgba(0,0,0,0.07); box-sizing: border-box; }
   .add-word-form { display: flex; flex-direction: column; gap: 14px; }
-  .dictionary-photo > summary { 
-    cursor: pointer;
-    font-weight: 400;
-  }
-  .dictionary-photo:not([open]) > summary { margin-bottom: 0; }
+  .dictionary-photo > .dictionary-heading { font-weight: 400; }
   .dictionary-photo .add-status:empty { display: none; }
   #dictionary-photo-preview {
     display: block;
@@ -807,6 +803,13 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
   aspect-ratio: 3.0;
   padding-block: 0;
 }
+.dictionary-panel-switch .test-btn {
+  min-height: 44px;
+  aspect-ratio: auto;
+  overflow-wrap: anywhere;
+}
+.dictionary-panel[hidden] { display: none; }
+.dictionary-panel > .back-to-sections { margin-bottom: 14px; }
 
 /* На телефоне главные разделы тоже расположены в две колонки */
 @media (max-width: 480px) {
