@@ -1789,6 +1789,7 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
   }
 
   const dictSearch = document.getElementById('dict-search');
+  const dictResults = document.getElementById('dict-results');
   const dictEditStatus = document.getElementById('dict-edit-status');
   let wordEditor = null;
 
@@ -1849,7 +1850,23 @@ function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchW
 
   dictSearch.addEventListener('input', (e) => {
     const results = searchDictionary(e.target.value);
+    if (document.activeElement === dictSearch) {
+      const viewport = window.visualViewport;
+      const scrollY = window.scrollY;
+      // Keep both viewport bottoms reachable when the keyboard reduces the visual viewport.
+      const layoutBottom = scrollY > 0 ? scrollY + document.documentElement.clientHeight : 0;
+      const visualBottom = viewport?.pageTop > 0 ? viewport.pageTop + viewport.height : 0;
+      const resultsTop = dictResults.getBoundingClientRect().top + scrollY;
+      // The results end the page, with only the body's bottom padding below them.
+      const bottomPadding = parseFloat(getComputedStyle(document.body).paddingBottom);
+      const minHeight = Math.ceil(Math.max(layoutBottom, visualBottom) - resultsTop - bottomPadding);
+      dictResults.style.minHeight = minHeight > 0 ? `${minHeight}px` : '';
+    }
     renderDictResults(results);
+  });
+
+  dictSearch.addEventListener('blur', () => {
+    dictResults.style.minHeight = '';
   });
 
   function openWordEditor(card, originalWord, focusField = 'char') {
