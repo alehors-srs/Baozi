@@ -113,7 +113,26 @@
   align-items: center;
   gap: 6px;
 }
-.hsk-level-label { font-weight: 600; }
+.hsk-level-button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #90a9bf;
+  border-radius: 8px;
+  background: linear-gradient(#fff, #e5eff7);
+  box-shadow: 0 2px 0 #90a9bf;
+  color: #244863;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hsk-level-button:active {
+  box-shadow: none;
+  transform: translateY(2px);
+}
+.hsk-level-button:focus-visible, .hsk-level-words:focus-visible {
+  outline: 2px solid #155e9b;
+  outline-offset: 2px;
+}
 .hsk-level-count, .hsk-level-percent { text-align: right; white-space: nowrap; }
 .hsk-progress {
   --hsk-progress-fill: #27ae60;
@@ -149,6 +168,21 @@
   background: #fff;
 }
 .hsk-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.hsk-level-dialog[open] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  overflow: hidden;
+}
+.hsk-level-dialog .hsk-dialog-header { flex-shrink: 0; }
+.hsk-level-words {
+  min-height: 0;
+  margin-top: 8px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
 .hsk-dialog-header, .hsk-word-title, .hsk-choice-actions {
   display: flex;
   flex-wrap: wrap;
