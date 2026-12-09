@@ -63,25 +63,30 @@ function createHskCounter(reference) {
   }
 
   function count(words) {
-    const learnedIds = new Set();
-    const learnedByLevel = new Map(LEVELS.map(level => [level, 0]));
+    const matchesByLevel = new Map(LEVELS.map(level => [level, new Map()]));
     const outside = new Set();
     const review = [];
     const reviewPairs = new Set();
     for (const word of words) {
       const { key, entry, candidates, readings } = match(word);
       if (entry) {
-        if (learnedIds.has(entry.id)) continue;
-        learnedIds.add(entry.id);
-        learnedByLevel.set(entry.level, learnedByLevel.get(entry.level) + 1);
+        const matches = matchesByLevel.get(entry.level);
+        if (!matches.has(entry.id)) matches.set(entry.id, []);
+        matches.get(entry.id).push(word);
       } else if (readings.length) {
         review.push({ word, candidates, readings });
         reviewPairs.add(key);
       } else outside.add(key);
     }
+    const levels = LEVELS.map(level => ({
+      level,
+      learned: matchesByLevel.get(level).size,
+      total: totals.get(level)
+    }));
     return {
-      total: learnedIds.size + outside.size + reviewPairs.size,
-      levels: LEVELS.map(level => ({ level, learned: learnedByLevel.get(level), total: totals.get(level) })),
+      total: levels.reduce((sum, { learned }) => sum + learned, outside.size + reviewPairs.size),
+      levels,
+      matchesByLevel,
       outside: outside.size,
       needsReview: review.length,
       review
@@ -90,20 +95,76 @@ function createHskCounter(reference) {
   return Object.assign(count, { match });
 }
 
-function makeLevelRow({ level, learned, total }) {
+function makeLevelRow({ level, learned, total }, openLevel) {
   const label = 'HSK ' + level;
+  const button = makeElement('button', 'hsk-review-button', label);
+  button.id = 'hsk-level-button-' + level;
+  button.type = 'button';
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => openLevel(level));
   const progress = makeElement('progress', 'hsk-progress');
   progress.max = total;
   progress.value = learned;
   progress.setAttribute('aria-label', label);
   const row = makeElement('li', 'hsk-level');
   row.append(
-    makeElement('span', 'hsk-level-label', label),
+    button,
     progress,
     makeElement('span', 'hsk-level-count', learned + ' из ' + total),
     makeElement('span', 'hsk-level-percent', PERCENT.format(learned / total))
   );
   return row;
+}
+
+function makeWordHeading(word) {
+  const heading = makeElement('h3', 'hsk-word-title');
+  const char = makeElement('span', 'hsk-word-char', word.char);
+  char.lang = 'zh-Hans';
+  heading.append(char, makeElement('span', '', word.pinyin));
+  return heading;
+}
+
+function makeLevelCard(words) {
+  const card = makeElement('article', 'hsk-word');
+  const forms = new Map();
+  for (const word of words) forms.set(JSON.stringify([word.char, word.pinyin]), word);
+  for (const word of forms.values()) card.append(makeWordHeading(word));
+  const translations = new Set(words.map(word => word.translation).filter(Boolean));
+  for (const translation of translations) card.append(makeElement('div', '', translation));
+  return card;
+}
+
+function initializeHskLevelDialog() {
+  const dialog = document.getElementById('hsk-level-dialog');
+  const title = document.getElementById('hsk-level-dialog-title');
+  const list = document.getElementById('hsk-level-dialog-words');
+  let selectedLevel;
+  let stats;
+
+  function render() {
+    const { learned, total } = stats.levels.find(({ level }) => level === selectedLevel);
+    const matches = stats.matchesByLevel.get(selectedLevel);
+    title.textContent = `HSK ${selectedLevel} — ${learned} из ${total}`;
+    list.replaceChildren(...(matches.size
+      ? Array.from(matches.values(), makeLevelCard)
+      : [makeElement('p', '', 'В вашем словаре пока нет слов этого уровня')]));
+  }
+
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) document.getElementById('hsk-level-button-' + selectedLevel)?.focus();
+  });
+  return {
+    refresh(nextStats) {
+      stats = nextStats;
+      if (dialog.open) render();
+    },
+    open(level) {
+      selectedLevel = level;
+      render();
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    }
+  };
 }
 
 async function loadHskReference(url) {
@@ -121,11 +182,13 @@ function initializeHskStats(words, embeddedReference, actions) {
   const review = document.getElementById('hsk-review');
   let count;
   const chooser = actions && initializeHskChooser(review, actions, word => count?.match(word));
+  const levelDialog = initializeHskLevelDialog();
 
   function refresh() {
     if (!count) return;
     const stats = count(words);
-    levels.replaceChildren(...stats.levels.map(makeLevelRow));
+    levels.replaceChildren(...stats.levels.map(level => makeLevelRow(level, levelDialog.open)));
+    levelDialog.refresh(stats);
     outside.textContent = stats.outside;
     review.textContent = 'Требуют уточнения — ' + stats.needsReview;
     review.hidden = stats.needsReview === 0;
@@ -165,11 +228,7 @@ function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, 
 
   function makeCard({ word, candidates, readings }) {
     const card = makeElement('article', 'hsk-word');
-    const heading = makeElement('h3', 'hsk-word-title');
-    const char = makeElement('span', 'hsk-word-char', word.char);
-    char.lang = 'zh-Hans';
-    heading.append(char, makeElement('span', '', word.pinyin));
-    card.append(heading, makeElement('div', '', word.translation));
+    card.append(makeWordHeading(word), makeElement('div', '', word.translation));
     const shared = canEdit(word);
     if (!candidates.length && readings.length) {
       card.append(makeElement('p', '', 'Проверьте пиньинь. Чтения HSK — ' + readings.join(', ')));
