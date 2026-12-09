@@ -212,7 +212,7 @@ import vm from 'node:vm';
 import { createDictionaryStore } from './js/dictionary-store.js';
 import { initializeHskStats } from './js/hsk-stats.js';
 
-class Element {
+class Element extends EventTarget {
   textContent = '';
   children = [];
   append(...children) { this.children.push(...children); }
@@ -234,7 +234,10 @@ const status = {
   'hsk-review': new EventTarget(),
   'hsk-dialog': Object.assign(new EventTarget(), { open: false, querySelector: () => new Element() }),
   'hsk-dialog-title': new Element(),
-  'hsk-dialog-words': new Element()
+  'hsk-dialog-words': new Element(),
+  'hsk-level-dialog': Object.assign(new EventTarget(), { open: false }),
+  'hsk-level-dialog-title': new Element(),
+  'hsk-level-dialog-words': new Element()
 };
 const document = new EventTarget();
 document.getElementById = id => status[id];
@@ -347,7 +350,7 @@ const words = [
   { char: '带背光', pinyin: 'dài bèiguāng' },
   { char: '带背光', pinyin: 'dai4 bei4 guang1' }
 ];
-const { review, ...stats } = countFixture(words);
+const { review, matchesByLevel, ...stats } = countFixture(words);
 assert.deepEqual(stats, {
   total: 10,
   levels: [
@@ -359,6 +362,8 @@ assert.deepEqual(stats, {
   outside: 1,
   needsReview: 5
 });
+assert.deepEqual(matchesByLevel.get(1).get('bank'), words.slice(0, 3));
+for (const { level, learned } of stats.levels) assert.equal(matchesByLevel.get(level).size, learned);
 assert.deepEqual(review.find(({ word }) => word.pinyin === 'xing4').readings, ['xíng', 'háng']);
 assert.equal(review.find(({ word }) => word.pinyin === 'xing4').candidates.length, 0);
 assert.equal(countFixture([{ char: '皮袄', pinyin: 'pi2ao3' }]).levels[3].learned, 1);
@@ -384,8 +389,13 @@ const bound = [
   { ...flower, hskEntryId: 'hsk2-花-huā-2' },
   { ...flower, translation: 'цветы', hskEntryId: 'hsk2-花-huā-2' }
 ];
-assert.deepEqual(count(bound).levels.map(level => level.learned), [1, 2, 1, 0]);
-assert.equal(count(bound).needsReview, 0);
+const boundStats = count(bound);
+assert.deepEqual(boundStats.levels.map(level => level.learned), [1, 2, 1, 0]);
+assert.equal(boundStats.needsReview, 0);
+assert.equal(count([meeting]).matchesByLevel.get(3).size, 0);
+assert.deepEqual(boundStats.matchesByLevel.get(3).get(bound[0].hskEntryId), [bound[0]]);
+assert.deepEqual(boundStats.matchesByLevel.get(2).get(bound[2].hskEntryId), [bound[2]]);
+assert.deepEqual(boundStats.matchesByLevel.get(2).get(bound[3].hskEntryId), bound.slice(3));
 assert.equal(count([{ ...bound[0], hskEntryId: '' }]).needsReview, 1);
 
 const alias = { char: '銀行', pinyin: 'yin2hang2' };
