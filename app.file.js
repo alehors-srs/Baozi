@@ -2616,7 +2616,7 @@ function createHskCounter(reference) {
 
 function makeLevelRow({ level, learned, total }, openLevel) {
   const label = 'HSK ' + level;
-  const button = makeElement('button', 'hsk-review-button', label);
+  const button = makeElement('button', 'hsk-level-button', label);
   button.id = 'hsk-level-button-' + level;
   button.type = 'button';
   button.setAttribute('aria-haspopup', 'dialog');
@@ -2659,6 +2659,7 @@ function initializeHskLevelDialog() {
   const list = document.getElementById('hsk-level-dialog-words');
   let selectedLevel;
   let stats;
+  let backdropPointerId = null;
 
   function render() {
     const { learned, total } = stats.levels.find(({ level }) => level === selectedLevel);
@@ -2669,6 +2670,23 @@ function initializeHskLevelDialog() {
       : [makeElement('p', '', 'В вашем словаре пока нет слов этого уровня')]));
   }
 
+  function isBackdrop(event) {
+    if (event.target !== dialog) return false;
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right ||
+      event.clientY < top || event.clientY >= bottom;
+  }
+
+  dialog.addEventListener('pointerdown', event => {
+    if (event.isPrimary && event.button === 0) {
+      backdropPointerId = isBackdrop(event) ? event.pointerId : null;
+    }
+  });
+  dialog.addEventListener('pointerup', event => {
+    if (event.pointerId !== backdropPointerId) return;
+    backdropPointerId = null;
+    if (isBackdrop(event)) dialog.close();
+  });
   dialog.addEventListener('close', () => {
     if (!dialog.open) document.getElementById('hsk-level-button-' + selectedLevel)?.focus();
   });
@@ -2679,9 +2697,10 @@ function initializeHskLevelDialog() {
     },
     open(level) {
       selectedLevel = level;
+      backdropPointerId = null;
       render();
       dialog.showModal();
-      dialog.scrollTop = 0;
+      list.scrollTop = 0;
     }
   };
 }
