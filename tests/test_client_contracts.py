@@ -357,7 +357,7 @@ const words = [
   { char: '带背光', pinyin: 'dài bèiguāng' },
   { char: '带背光', pinyin: 'dai4 bei4 guang1' }
 ];
-const { review, matchesByLevel, ...stats } = countFixture(words);
+const { review, matchesByLevel, outsideWords, ...stats } = countFixture(words);
 assert.deepEqual(stats, {
   total: 10,
   levels: [
@@ -372,6 +372,8 @@ assert.deepEqual(stats, {
   needsReview: 5
 });
 assert.deepEqual(matchesByLevel.get(1).get('bank'), words.slice(0, 3));
+assert.equal(outsideWords.size, stats.outside);
+assert.deepEqual(outsideWords.get(countFixture.match(words.at(-1)).key), words.slice(-2));
 for (const { level, learned } of stats.levels) assert.equal(matchesByLevel.get(level).size, learned);
 assert.deepEqual(review.find(({ word }) => word.pinyin === 'xing4').readings, ['xíng', 'háng']);
 assert.equal(review.find(({ word }) => word.pinyin === 'xing4').candidates.length, 0);

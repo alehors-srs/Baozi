@@ -4,6 +4,10 @@ const LEVELS = [1, 2, 3, 4, 5, 6];
 const TONE_MARKS = ['', '\u0304', '\u0301', '\u030C', '\u0300'];
 const PERCENT = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 });
 
+function outsideLabel(count) {
+  return 'Вне словаря HSK — ' + count;
+}
+
 function markTone(syllable, tone) {
   const mark = TONE_MARKS[tone];
   if (!mark) return syllable;
@@ -64,7 +68,7 @@ function createHskCounter(reference) {
 
   function count(words) {
     const matchesByLevel = new Map(LEVELS.map(level => [level, new Map()]));
-    const outside = new Set();
+    const outsideWords = new Map();
     const review = [];
     const reviewPairs = new Set();
     for (const word of words) {
@@ -76,7 +80,10 @@ function createHskCounter(reference) {
       } else if (readings.length) {
         review.push({ word, candidates, readings });
         reviewPairs.add(key);
-      } else outside.add(key);
+      } else {
+        if (!outsideWords.has(key)) outsideWords.set(key, []);
+        outsideWords.get(key).push(word);
+      }
     }
     const levels = LEVELS.map(level => ({
       level,
@@ -84,10 +91,11 @@ function createHskCounter(reference) {
       total: totals.get(level)
     }));
     return {
-      total: levels.reduce((sum, { learned }) => sum + learned, outside.size + reviewPairs.size),
+      total: levels.reduce((sum, { learned }) => sum + learned, outsideWords.size + reviewPairs.size),
       levels,
       matchesByLevel,
-      outside: outside.size,
+      outside: outsideWords.size,
+      outsideWords,
       needsReview: review.length,
       review
     };
@@ -101,7 +109,7 @@ function makeLevelRow({ level, learned, total }, openLevel) {
   button.id = 'hsk-level-button-' + level;
   button.type = 'button';
   button.setAttribute('aria-haspopup', 'dialog');
-  button.addEventListener('click', () => openLevel(level));
+  button.addEventListener('click', () => openLevel(level, button.id));
   const progress = makeElement('progress', 'hsk-progress');
   progress.max = total;
   progress.value = learned;
@@ -124,10 +132,10 @@ function makeWordHeading(word) {
   return heading;
 }
 
-function makeLevelCard(words) {
+function makeLevelCard(words, headingWords = words) {
   const card = makeElement('article', 'hsk-word');
   const forms = new Map();
-  for (const word of words) forms.set(JSON.stringify([word.char, word.pinyin]), word);
+  for (const word of headingWords) forms.set(JSON.stringify([word.char, word.pinyin]), word);
   for (const word of forms.values()) card.append(makeWordHeading(word));
   const translations = new Set(words.map(word => word.translation).filter(Boolean));
   for (const translation of translations) card.append(makeElement('div', '', translation));
@@ -139,16 +147,27 @@ function initializeHskLevelDialog() {
   const title = document.getElementById('hsk-level-dialog-title');
   const list = document.getElementById('hsk-level-dialog-words');
   let selectedLevel;
+  let openerId;
   let stats;
   let backdropPointerId = null;
 
   function render() {
-    const { learned, total } = stats.levels.find(({ level }) => level === selectedLevel);
-    const matches = stats.matchesByLevel.get(selectedLevel);
-    title.textContent = `HSK ${selectedLevel} — ${learned} из ${total}`;
+    const outside = selectedLevel === null;
+    const matches = outside ? stats.outsideWords : stats.matchesByLevel.get(selectedLevel);
+    let emptyMessage;
+    if (outside) {
+      title.textContent = outsideLabel(stats.outside);
+      list.setAttribute('aria-label', 'Слова вне словаря HSK');
+      emptyMessage = 'В вашем словаре нет слов вне HSK';
+    } else {
+      const { learned, total } = stats.levels.find(({ level }) => level === selectedLevel);
+      title.textContent = `HSK ${selectedLevel} — ${learned} из ${total}`;
+      list.setAttribute('aria-label', 'Слова уровня HSK');
+      emptyMessage = 'В вашем словаре пока нет слов этого уровня';
+    }
     list.replaceChildren(...(matches.size
-      ? Array.from(matches.values(), makeLevelCard)
-      : [makeElement('p', '', 'В вашем словаре пока нет слов этого уровня')]));
+      ? Array.from(matches.values(), words => makeLevelCard(words, outside ? [words[0]] : words))
+      : [makeElement('p', '', emptyMessage)]));
   }
 
   function isBackdrop(event) {
@@ -169,15 +188,16 @@ function initializeHskLevelDialog() {
     if (isBackdrop(event)) dialog.close();
   });
   dialog.addEventListener('close', () => {
-    if (!dialog.open) document.getElementById('hsk-level-button-' + selectedLevel)?.focus();
+    if (!dialog.open) document.getElementById(openerId)?.focus();
   });
   return {
     refresh(nextStats) {
       stats = nextStats;
       if (dialog.open) render();
     },
-    open(level) {
+    open(level, buttonId) {
       selectedLevel = level;
+      openerId = buttonId;
       backdropPointerId = null;
       render();
       dialog.showModal();
@@ -202,13 +222,14 @@ function initializeHskStats(words, embeddedReference, actions) {
   let count;
   const chooser = actions && initializeHskChooser(review, actions, word => count?.match(word));
   const levelDialog = initializeHskLevelDialog();
+  outside.addEventListener('click', () => levelDialog.open(null, outside.id));
 
   function refresh() {
     if (!count) return;
     const stats = count(words);
     levels.replaceChildren(...stats.levels.map(level => makeLevelRow(level, levelDialog.open)));
     levelDialog.refresh(stats);
-    outside.textContent = stats.outside;
+    outside.textContent = outsideLabel(stats.outside);
     review.textContent = 'Требуют уточнения — ' + stats.needsReview;
     review.hidden = stats.needsReview === 0;
     chooser?.refresh(stats.review);
