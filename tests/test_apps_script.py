@@ -181,6 +181,24 @@ const batch = post('addWords', { words: [first, second, second] });
 assert.deepEqual(batch.entries.map(entry => entry.status), ['duplicate', 'added', 'duplicate']);
 assert.deepEqual(post('getDictionary').words, [first, added, second]);
 
+const weighing = { char: '称', pinyin: 'chēng', translation: 'взвешивать' };
+const material = { char: '料', pinyin: 'liào', translation: 'материал' };
+rows = [standardHeader, Object.values(weighing), Object.values(material)];
+const advancedBindings = [
+  { ...weighing, hskEntryId: 'hsk5-称-chēng' },
+  { ...material, hskEntryId: 'hsk6-料-liào' }
+];
+for (const [index, { hskEntryId, ...word }] of advancedBindings.entries()) {
+  reply = bind(word, hskEntryId);
+  assert.equal(reply.status, 'hskBindingUpdated');
+  assert.deepEqual(reply.word, advancedBindings[index]);
+  assert.deepEqual(writes.at(-1), { row: index + 2, column: 4, values: [[hskEntryId]] });
+}
+assert.deepEqual(post('getDictionary').words, advancedBindings);
+const advancedWrites = writes.length;
+assert.match(bind(advancedBindings[1], 'hsk7-料-liào').message, /Некорректный ID/);
+assert.equal(writes.length, advancedWrites);
+
 rows = [['pinyin', 'translation', 'char'], [first.pinyin, first.translation, first.char]];
 assert.deepEqual(post('getDictionary').words, [first]);
 assert.equal(post('addWord', { word: second }).status, 'added');

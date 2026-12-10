@@ -124,8 +124,10 @@ const local = word('好', 'hǎo', 'хорошо');
 const added = word('猫', 'māo', 'кошка');
 const duplicate = word(' 你\u200B ', ' NĬ ', ' ТЫ ');
 const alternate = word('你', 'nǐ', 'Вы');
-const count = createHskCounter([cached, local, added, word('见面', 'jiànmiàn', 'встретиться')]
-  .map(({ char, pinyin }, index) => ({ id: char, level: index + 1, char, pinyin })));
+const count = createHskCounter([
+  cached, local, added, word('见面', 'jiànmiàn', 'встретиться'),
+  word('安慰', 'ānwèi', 'утешать'), word('暗示', 'ànshì', 'намекать')
+].map(({ char, pinyin }, index) => ({ id: char, level: index + 1, char, pinyin })));
 assert(isExactWordMatch(cached, duplicate));
 assert.equal(normalizeWordPinyin(' NĬ '), 'nǐ');
 assert.deepEqual(uniqueDictionaryWords([cached, duplicate, alternate]), [cached, alternate]);
@@ -306,20 +308,23 @@ import { createHskCounter } from './js/hsk-stats.js';
 
 const reference = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
 const count = createHskCounter(reference);
-assert.deepEqual(count([]).levels.map(level => level.total), [300, 200, 500, 1000]);
-const disputed = new Set(['点/diǎn', '会/huì', '两/liǎng', '等/děng', '过去/guòqù',
-  '花/huā', '站/zhàn', '生/shēng']);
+assert.deepEqual(count([]).levels, [300, 200, 500, 1000, 1600, 1800].map((total, index) => ({
+  level: index + 1, learned: 0, total
+})));
 for (const entry of reference) {
-  const { char, pinyin, level, variants = [] } = entry;
+  const { id, char, pinyin, level, variants = [] } = entry;
   for (const form of [{ char, pinyin }, ...variants]) {
-    const stats = count([{ char, pinyin, ...form }]);
+    const word = { char, pinyin, ...form, hskEntryId: id };
+    const stats = count([word]);
     assert.equal(stats.total, 1);
-    if (disputed.has(char + '/' + pinyin)) {
-      assert.equal(stats.needsReview, 1);
-    } else {
-      assert.equal(stats.levels[level - 1].learned, 1, JSON.stringify(form));
-    }
+    assert.deepEqual(stats.matchesByLevel.get(level).get(id), [word], id);
   }
+}
+for (const [char, pinyin] of [
+  ['点', 'diǎn'], ['会', 'huì'], ['两', 'liǎng'], ['等', 'děng'],
+  ['过去', 'guòqù'], ['花', 'huā'], ['站', 'zhàn'], ['生', 'shēng']
+]) {
+  assert.equal(count([{ char, pinyin }]).needsReview, 1, char);
 }
 
 const fixture = [
@@ -329,7 +334,9 @@ const fixture = [
   { id: 'green', level: 4, char: '绿', pinyin: 'lǜ' },
   { id: 'clap', level: 4, char: '拍', pinyin: 'pāi' },
   { id: 'jacket', level: 4, char: '皮袄', pinyin: 'pí’ǎo' },
-  { id: 'daughter', level: 4, char: '女儿', pinyin: 'nǚ’ér' }
+  { id: 'daughter', level: 4, char: '女儿', pinyin: 'nǚ’ér' },
+  { id: 'comfort', level: 5, char: '安慰', pinyin: 'ānwèi' },
+  { id: 'hint', level: 6, char: '暗示', pinyin: 'ànshì' }
 ];
 const countFixture = createHskCounter(fixture);
 const words = [
@@ -357,7 +364,9 @@ assert.deepEqual(stats, {
     { level: 1, learned: 1, total: 1 },
     { level: 2, learned: 1, total: 1 },
     { level: 3, learned: 1, total: 1 },
-    { level: 4, learned: 2, total: 4 }
+    { level: 4, learned: 2, total: 4 },
+    { level: 5, learned: 0, total: 1 },
+    { level: 6, learned: 0, total: 1 }
   ],
   outside: 1,
   needsReview: 5
@@ -390,13 +399,47 @@ const bound = [
   { ...flower, translation: 'цветы', hskEntryId: 'hsk2-花-huā-2' }
 ];
 const boundStats = count(bound);
-assert.deepEqual(boundStats.levels.map(level => level.learned), [1, 2, 1, 0]);
+assert.deepEqual(boundStats.levels.map(level => level.learned), [1, 2, 1, 0, 0, 0]);
 assert.equal(boundStats.needsReview, 0);
 assert.equal(count([meeting]).matchesByLevel.get(3).size, 0);
 assert.deepEqual(boundStats.matchesByLevel.get(3).get(bound[0].hskEntryId), [bound[0]]);
 assert.deepEqual(boundStats.matchesByLevel.get(2).get(bound[2].hskEntryId), [bound[2]]);
 assert.deepEqual(boundStats.matchesByLevel.get(2).get(bound[3].hskEntryId), bound.slice(3));
 assert.equal(count([{ ...bound[0], hskEntryId: '' }]).needsReview, 1);
+
+const book = { char: '本', pinyin: 'ben3', translation: 'счётное слово для книг' };
+const savedBook = { ...book, hskEntryId: 'hsk1-本-běn' };
+const beforeNewCandidate = createHskCounter(reference.filter(entry => entry.id !== 'hsk5-本-běn'));
+assert.equal(beforeNewCandidate([book]).levels[0].learned, 1);
+assert.equal(beforeNewCandidate([savedBook]).levels[0].learned, 1);
+assert.deepEqual(count.match(book).candidates.map(entry => entry.id), ['hsk1-本-běn', 'hsk5-本-běn']);
+const withNewCandidate = count([savedBook, { ...book, translation: 'основа' }]);
+assert.deepEqual(withNewCandidate.matchesByLevel.get(1).get(savedBook.hskEntryId), [savedBook]);
+assert.equal(withNewCandidate.levels[4].learned, 0);
+assert.equal(withNewCandidate.needsReview, 1);
+assert.equal(withNewCandidate.review[0].word.translation, 'основа');
+
+const deputy = { char: '副', pinyin: 'fù' };
+assert.deepEqual(count.match(deputy).candidates.map(entry => entry.id), ['hsk5-副-fù', 'hsk6-副-fù']);
+assert.equal(count([deputy]).needsReview, 1);
+
+for (const [word, expected] of [
+  [{ char: '称', pinyin: 'chēng' }, [
+    ['hsk5-称-chēng', 'взвешивать'], ['hsk5-称-chēng-2', 'называть; именовать; заявлять']
+  ]],
+  [{ char: '局', pinyin: 'jú' }, [
+    ['hsk6-局-jú', 'счётное слово для партий, раундов и сетов'],
+    ['hsk6-局-jú-2', 'управление; бюро; положение дел; ситуация']
+  ]]
+]) {
+  const [{ level }] = count.match(word).candidates;
+  assert.deepEqual(count.match(word).candidates.map(({ id, hintRu }) => [id, hintRu]), expected);
+  assert.equal(count([word]).needsReview, 1);
+  const wordsWithBindings = expected.map(([hskEntryId, translation]) => ({ ...word, translation, hskEntryId }));
+  const stats = count(wordsWithBindings);
+  assert.equal(stats.levels[level - 1].learned, 2);
+  assert.equal(stats.needsReview, 0);
+}
 
 const alias = { char: '銀行', pinyin: 'yin2hang2' };
 const duplicateRefs = createHskCounter([
@@ -671,7 +714,7 @@ for (const site of ['Baozi', 'chinese-quiz']) {
   const request = (href, mode = 'same-origin') => ({ request: { url: href, method: 'GET', mode } });
   assert.match(await (await trigger('fetch', request(scope, 'navigate'))).text(), new RegExp(version));
   assert.match(await (await trigger('fetch', request(moduleUrl))).text(), /initializeHanziPractice/);
-  assert.equal((await (await trigger('fetch', request(hskUrl))).json()).length, 2000);
+  assert.equal((await (await trigger('fetch', request(hskUrl))).json()).length, 5400);
   assert.equal(await (await trigger('fetch', request(oldHskUrl))).text(), 'previous HSK vocabulary');
   assert.equal(await (await trigger('fetch', request(oldUrl))).text(), 'classic app');
   assert.equal(trigger('fetch', request(moduleUrl + '?unexpected=1')), undefined);

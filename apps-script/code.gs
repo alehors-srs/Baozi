@@ -278,7 +278,7 @@ function updateWordInSheet_(sheet, originalSource, source) {
 function setHskBinding_(sheet, originalSource, hskEntryId) {
   const originalWord = validateWord_(originalSource);
   if (typeof hskEntryId !== 'string' ||
-      (hskEntryId !== '' && !/^hsk[1-4]-[^\s\u0000-\u001f]{1,250}$/u.test(hskEntryId))) {
+      (hskEntryId !== '' && !/^hsk[1-6]-[^\s\u0000-\u001f]{1,250}$/u.test(hskEntryId))) {
     throw publicError_('Некорректный ID позиции HSK.');
   }
   const data = readDictionaryRows_(sheet);

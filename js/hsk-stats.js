@@ -1,6 +1,6 @@
 import { makeElement, normalizeWordField, normalizeWordPinyin } from './utils.js';
 
-const LEVELS = [1, 2, 3, 4];
+const LEVELS = [1, 2, 3, 4, 5, 6];
 const TONE_MARKS = ['', '\u0304', '\u0301', '\u030C', '\u0300'];
 const PERCENT = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 });
 
