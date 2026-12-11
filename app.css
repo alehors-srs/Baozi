@@ -647,10 +647,10 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
 .sentences-status.is-error { color: #b33a2e; }
 .sentences-card, .sentences-review { background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 4px 12px rgba(0,0,0,.08); }
 .sentences-prompt { font-size: 24px; line-height: 1.5; margin-bottom: 20px; overflow-wrap: anywhere; }
-#sentences-form { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-#sentences-answer { display: block; width: 100%; min-width: 0; resize: vertical; padding: 12px; font: inherit; font-size: 22px; line-height: 1.5; border: 2px solid #d0d5db; border-radius: 10px; }
-#sentences-answer:focus { outline: 2px solid #3498db; outline-offset: 2px; }
-#sentences-answer[readonly] { background: #f4f6f8; }
+.sentences-form { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.sentences-answer { display: block; width: 100%; min-width: 0; resize: vertical; padding: 12px; font: inherit; font-size: 22px; line-height: 1.5; border: 2px solid #d0d5db; border-radius: 10px; }
+.sentences-answer:focus { outline: 2px solid #3498db; outline-offset: 2px; }
+.sentences-answer[readonly] { background: #f4f6f8; }
 .sentences-navigation { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .sentences-navigation .test-prev-btn { margin: 0; min-height: 44px; }
 .sentences-feedback { margin-top: 20px; padding: 16px; border-radius: 12px; background: #f4f6f8; overflow-wrap: anywhere; }
@@ -670,7 +670,7 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
     opacity: 0.4;
     cursor: default;
 }
-#sentences-score { text-align: center; margin-block: 20px; }
+.sentences-score { text-align: center; margin-block: 20px; }
 @media (max-width: 480px) {
   .sentences-card, .sentences-review { padding: 18px; }
   .sentences-prompt { font-size: 21px; }
@@ -719,10 +719,10 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
   text-align: center;
   margin-top: 20px;
 }
-#sentences-check-btn {
+.sentences-check {
   background: #2ecc71;
 }
-#sentences-check-btn:hover:not(:disabled) {
+.sentences-check:hover:not(:disabled) {
   background: #27ae60;
 }
 @media (max-width: 480px) {
@@ -734,7 +734,7 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
 }
 
 
-/* ИИ практика: обе панели сохраняют своё состояние при переключении. */
+/* Переключатели подразделов тренажёра */
 .ai-practice-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 20px; }
 .ai-practice-switch .test-btn {
   min-width: 0;
@@ -774,7 +774,7 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
   outline-offset: 3px;
 }
 #tab-words .word-panel[hidden] { display: none; }
-#practice-testing[hidden], #practice-analysis[hidden], #analysis-result[hidden] { display: none; }
+#tab9 [hidden] { display: none; }
 #analysis-form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 #analysis-input { width: 100%; min-width: 0; resize: none; overflow-y: hidden; padding: 12px; font: inherit; font-size: 22px; line-height: 1.5; border: 2px solid #d0d5db; border-radius: 10px; }
 #analysis-input:focus { outline: 2px solid #3498db; outline-offset: 2px; }
@@ -827,11 +827,20 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
   gap: 12px;
   margin: 0 auto 20px;
 }
+.ai-practice-switch.sentences-switch {
+  width: 100%;
+  max-width: 540px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .ai-practice-switch .test-btn {
   width: 100%;
   min-height: 0;
   aspect-ratio: 1.5;
   padding: 12px;
+}
+.sentences-switch .test-btn {
+  min-height: 56px;
+  padding-inline: 4px;
 }
 #tab-words [data-word-panel] {
   aspect-ratio: 3.0;
@@ -851,6 +860,26 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
     width: 100%;
     max-width: 360px;
     gap: 10px;
+  }
+}
+
+@media (max-width: 540px) {
+  .ai-practice-switch.sentences-switch {
+    max-width: 360px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sentences-switch .test-btn {
+    aspect-ratio: auto;
+    padding: 8px;
+  }
+  .sentences-switch .test-btn:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 375px) {
+  .ai-practice-switch.sentences-switch {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
