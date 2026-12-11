@@ -1064,5 +1064,10 @@ window.dictionary = [
     "char": "电",
     "pinyin": "diàn",
     "translation": "электричество"
+  },
+  {
+    "char": "总是",
+    "pinyin": "zǒngshì",
+    "translation": "всегда, постоянно"
   }
 ];
