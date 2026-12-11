@@ -383,9 +383,11 @@
 <!-- TAB 9: ИИ практика -->
 <div class="tab-content" id="tab9">
   <div class="sentences-wrap">
-    <div class="ai-practice-switch" role="group" aria-label="Подразделы ИИ практики">
+    <div class="ai-practice-switch sentences-switch" role="group" aria-label="Подразделы предложений">
       <button type="button" class="test-btn" aria-pressed="false" aria-controls="practice-testing"
               data-practice-panel="testing">Тестирование</button>
+      <button type="button" class="test-btn" aria-pressed="false" aria-controls="practice-zh-to-ru"
+              data-practice-panel="zh-to-ru">Перевод на русский</button>
       <button type="button" class="test-btn" aria-pressed="false" aria-controls="practice-analysis"
               data-practice-panel="analysis">Анализ предложений</button>
     </div>
@@ -401,12 +403,12 @@
       <p id="sentences-progress" class="quiz-progress-text"></p>
       <div class="sentences-card">
         <p id="sentences-prompt" class="sentences-prompt"></p>
-        <form id="sentences-form">
+        <form id="sentences-form" class="sentences-form">
           <label for="sentences-answer">Ваш перевод:</label>
-          <textarea id="sentences-answer" rows="2" maxlength="250" lang="zh-CN"
+          <textarea id="sentences-answer" class="sentences-answer" rows="2" maxlength="250" lang="zh-CN"
                     placeholder="Введите перевод иероглифами…" autocomplete="off"
                     autocapitalize="off" spellcheck="false" required></textarea>
-          <button type="submit" class="test-btn" id="sentences-check-btn">Проверить</button>
+          <button type="submit" class="test-btn sentences-check" id="sentences-check-btn">Проверить</button>
         </form>
         <div id="sentences-feedback" class="sentences-feedback" aria-live="polite" hidden></div>
         <div class="sentences-navigation">
@@ -416,10 +418,42 @@
       </div>
     </div>
     <div id="sentences-result" hidden>
-      <h2 id="sentences-score"></h2>
+      <h2 id="sentences-score" class="sentences-score"></h2>
       <div id="sentences-results-list"></div>
     </div>
     <button type="button" class="sentences-reset test-restart-during" id="sentences-reset-btn" hidden>Начать сначала</button>
+    </div>
+    <div id="practice-zh-to-ru" hidden>
+      <p class="subtitle">Переведите 10 предложений с китайского на русский</p>
+      <div id="sentences-zh-to-ru-start" class="sentences-start">
+        <p>DeepSeek составит задания из слов вашего словаря.</p>
+        <p>Введите перевод на русском.</p>
+        <button type="button" class="test-btn" id="sentences-zh-to-ru-start-btn">Начать раунд</button>
+      </div>
+      <p id="sentences-zh-to-ru-status" class="sentences-status" role="status" aria-live="polite"></p>
+      <div id="sentences-zh-to-ru-round" hidden>
+        <p id="sentences-zh-to-ru-progress" class="quiz-progress-text"></p>
+        <div class="sentences-card">
+          <p id="sentences-zh-to-ru-prompt" class="sentences-prompt" lang="zh-CN"></p>
+          <form id="sentences-zh-to-ru-form" class="sentences-form">
+            <label for="sentences-zh-to-ru-answer">Ваш перевод:</label>
+            <textarea id="sentences-zh-to-ru-answer" class="sentences-answer" rows="2" maxlength="250" lang="ru"
+                      placeholder="Введите перевод на русском…" autocomplete="off"
+                      required></textarea>
+            <button type="submit" class="test-btn sentences-check" id="sentences-zh-to-ru-check-btn">Проверить</button>
+          </form>
+          <div id="sentences-zh-to-ru-feedback" class="sentences-feedback" aria-live="polite" hidden></div>
+          <div class="sentences-navigation">
+            <button type="button" class="test-btn" id="sentences-zh-to-ru-prev-btn" disabled>Предыдущее</button>
+            <button type="button" class="test-btn" id="sentences-zh-to-ru-next-btn">Следующее</button>
+          </div>
+        </div>
+      </div>
+      <div id="sentences-zh-to-ru-result" hidden>
+        <h2 id="sentences-zh-to-ru-score" class="sentences-score"></h2>
+        <div id="sentences-zh-to-ru-results-list"></div>
+      </div>
+      <button type="button" class="sentences-reset test-restart-during" id="sentences-zh-to-ru-reset-btn" hidden>Начать сначала</button>
     </div>
     <div id="practice-analysis" hidden>
       <p class="subtitle">Проверьте грамматику и естественность китайского текста. Можно использовать любые слова.</p>

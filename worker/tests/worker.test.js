@@ -297,6 +297,65 @@ async function checkBody(overrides = {}) {
   return { site: 'baozi', token: await sealSession(session(), env.DEEPSEEK_API_KEY),
     checkId: crypto.randomUUID(), index: 0, answer: cards[0].zh, ...overrides };
 }
+test('Chinese prompts keep the Russian reference in the session until an asynchronous check', async () => {
+  const tea = { zh: '我每天喝茶。', ru: 'Я каждый день пью чай.', tokens: ['w0', 'w7', 'w3', 'w5'], grammar: 'Наречие времени.' };
+  const dictionary = [...source, { char: '每天', pinyin: 'měitiān', translation: 'каждый день' }];
+  const pairs = [tea, ...cards.slice(1)];
+  const reviews = pairs.map((_, index) => ({ index, valid: true, level: 'easy', reason: 'Верно' }));
+  const checks = checkHarness();
+  const rounds = verdictHarness(RoundJob, 'ROUND_JOBS', '/sentences/', checks.env);
+  const jobId = crypto.randomUUID();
+  const job = { site: 'baozi', jobId, words: dictionary, direction: 'zh-to-ru' };
+  const accepted = { correct: true, feedback: 'Смысл сохранён.' };
+  const rejected = { correct: false, feedback: 'В оригинале чай пьют каждый день.' };
+  const calls = mockQueue([{ cards: pairs }, { reviews }, { cards: [] }, accepted, rejected]);
+
+  assert.equal((await rounds.send('start', { ...job, direction: 'unsupported' })).status, 400);
+  assert.equal((await rounds.send('start', job)).status, 202);
+  assert.equal((await rounds.send('start', job)).status, 202);
+  assert.equal((await rounds.send('start', { ...job, direction: undefined })).status, 409);
+  const instance = rounds.instances.get('baozi:' + jobId);
+  assert.equal((await instance.storage.get('job')).direction, 'zh-to-ru');
+  await instance.job.alarm();
+  const { round } = await (await rounds.send('status', { site: 'baozi', jobId })).json();
+  assert.deepEqual(round.cards, pairs.map((card, id) => ({ id, zh: card.zh })));
+  assert.equal((await openSession(round.token, env.DEEPSEEK_API_KEY, 'baozi')).direction, 'zh-to-ru');
+
+  for (const [answer, expected] of [['Я пью чай каждый день', accepted], ['Я иногда пью чай', rejected]]) {
+    const body = { site: 'baozi', token: round.token, checkId: crypto.randomUUID(), index: 0, answer, direction: 'ru-to-zh' };
+    assert.equal((await checks.send('start', body)).status, 202);
+    assert.equal((await checks.send('start', body)).status, 202);
+    await checks.instances.get('baozi:' + body.checkId).job.alarm();
+    const expectedResult = { status: 'done', verdict: { ...expected, reference: tea.ru } };
+    for (const route of ['status', 'start', 'status']) {
+      assert.deepEqual(await (await checks.send(route, body)).json(), expectedResult);
+    }
+    assert.deepEqual(JSON.parse(calls.at(-1).messages[1].content), { zh: tea.zh, reference: tea.ru, answer });
+    assert.match(calls.at(-1).messages[0].content, /minor typos/);
+  }
+  assert.equal(calls.length, 5);
+});
+
+test('Russian check surfaces invalid model output as a retryable technical failure', async () => {
+  const h = checkHarness();
+  const token = await sealSession({ ...session(), direction: 'zh-to-ru' }, env.DEEPSEEK_API_KEY);
+  const body = await checkBody({ token, answer: 'Я пью чай.' });
+  const calls = mockQueue([{ correct: 'true', feedback: 'Верно.' }, { correct: true, feedback: 'Верно.' }]);
+  await h.send('start', body);
+  await h.instances.get('baozi:' + body.checkId).job.alarm();
+  for (const route of ['status', 'start']) {
+    const failed = await (await h.send(route, body)).json();
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.code, 'MODEL_FORMAT');
+    assert.equal(failed.verdict, undefined);
+  }
+  const next = { ...body, checkId: crypto.randomUUID() };
+  await h.send('start', next);
+  await h.instances.get('baozi:' + next.checkId).job.alarm();
+  assert.equal((await (await h.send('status', next)).json()).verdict.correct, true);
+  assert.equal(calls.length, 2);
+});
+
 test('check has one durable identity: repeated/concurrent starts and lost results call DeepSeek once', async () => {
   const h = checkHarness(), body = await checkBody();
   const calls = mockQueue([verdict()]);

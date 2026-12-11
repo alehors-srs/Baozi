@@ -2937,8 +2937,12 @@ function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, 
 
   modules["sentences.js"] = (() => {
 // Общий модуль Baozi и Chinese-quiz. Секретов и эталонных ответов до проверки здесь нет.
-function initializeSentencePractice({ config, snapshot, speakChinese }) {
-  const byId = id => document.getElementById('sentences-' + id);
+function initializeSentencePractice({ config, snapshot, speakChinese }, panelId, direction) {
+  const toRussian = direction === 'zh-to-ru';
+  const promptKey = toRussian ? 'zh' : 'ru';
+  const prefix = toRussian ? 'sentences-zh-to-ru-' : 'sentences-';
+  const panel = document.getElementById(panelId);
+  const byId = id => document.getElementById(prefix + id);
   const start = byId('start'), startBtn = byId('start-btn'), status = byId('status');
   const round = byId('round'), progress = byId('progress'), prompt = byId('prompt');
   const form = byId('form'), input = byId('answer'), checkBtn = byId('check-btn');
@@ -2965,7 +2969,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     nextBtn.disabled = value;
     prevBtn.disabled = value || index === 0;
     input.readOnly = value || !!results[index];
-    document.getElementById('practice-testing').setAttribute('aria-busy', String(value));
+    panel.setAttribute('aria-busy', String(value));
   }
   async function request(path, data, timeout) {
     if (location.protocol === 'file:') throw new Error('Для работы DeepSeek откройте опубликованный сайт.');
@@ -3031,7 +3035,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
       try {
         const value = job.started
           ? await request('/sentences/status', { jobId: job.id }, 8000)
-          : await request('/sentences/start', { jobId: job.id, words: job.words }, 20000);
+          : await request('/sentences/start', { jobId: job.id, words: job.words, direction }, 20000);
         lastProblem = '';
         if (value.status === 'done') return value.round;
         if (value.status !== 'pending') throw new Error('Worker вернул неизвестный статус задания.');
@@ -3059,7 +3063,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
   function showCard() {
     const saved = results[index];
     progress.textContent = 'Предложение ' + (index + 1) + ' из 10';
-    prompt.textContent = session.cards[index].ru;
+    prompt.textContent = session.cards[index][promptKey];
     input.value = saved ? saved.answer : (drafts[index] || '');
     checkBtn.hidden = !!saved;
     feedback.replaceChildren();
@@ -3099,7 +3103,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
       if (current !== epoch) return;
       pendingJob = null;
       if (typeof value.token !== 'string' || !Number.isFinite(value.expiresAt) || !Array.isArray(value.cards) || value.cards.length !== 10 ||
-          value.cards.some((card, id) => card.id !== id || typeof card.ru !== 'string')) throw new Error('Worker вернул неполный раунд. Попробуйте ещё раз.');
+          value.cards.some((card, id) => card?.id !== id || typeof card[promptKey] !== 'string')) throw new Error('Worker вернул неполный раунд. Попробуйте ещё раз.');
       session = value; results = []; drafts = []; pendingChecks = []; index = 0;
       start.hidden = true; result.hidden = true; round.hidden = false;
       resetBtn.textContent = 'Начать сначала'; showCard();
@@ -3115,6 +3119,11 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
 
   function displayVerdict(target, verdict) {
     target.append(element('p', 'sentences-verdict', verdict.correct ? '✓ Верно' : 'Нужно исправить'));
+    if (toRussian) {
+      target.append(element('p', '', verdict.feedback),
+        element('p', 'sentences-reference', 'Пример перевода: ' + verdict.reference));
+      return;
+    }
     const flags = [
       'Смысл: ' + (verdict.meaningCorrect ? 'верно' : 'есть неточности'),
       'Грамматика: ' + (verdict.grammarCorrect ? 'верно' : 'есть ошибки'),
@@ -3136,8 +3145,10 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     target.append(sound);
   }
   function validVerdict(value) {
-    return value && ['correct', 'meaningCorrect', 'grammarCorrect', 'vocabularyAllowed'].every(key => typeof value[key] === 'boolean') &&
-      ['feedback', 'reference', 'grammar'].every(key => typeof value[key] === 'string') &&
+    if (typeof value?.correct !== 'boolean' || typeof value.feedback !== 'string' || typeof value.reference !== 'string') return false;
+    if (toRussian) return Boolean(value.feedback.trim() && value.reference.trim());
+    return ['meaningCorrect', 'grammarCorrect', 'vocabularyAllowed'].every(key => typeof value[key] === 'boolean') &&
+      typeof value.grammar === 'string' &&
       Array.isArray(value.outsideWords) && value.outsideWords.every(word => typeof word === 'string');
   }
   async function checkWithRetries(job, current) {
@@ -3181,11 +3192,12 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     event.preventDefault();
     if (busy || !session || results[index]) return;
     const answer = input.value.trim();
-    if (!answer) { setStatus('Введите перевод иероглифами.', true); return; }
+    if (!answer) { setStatus(toRussian ? 'Введите перевод на русском.' : 'Введите перевод иероглифами.', true); return; }
     if (Date.now() >= session.expiresAt) { setStatus('Раунд истёк. Начните новый раунд.', true); return; }
     const current = epoch, cardIndex = index;
     drafts[cardIndex] = input.value;
-    setBusy(true); setStatus('DeepSeek проверяет смысл, грамматику и словарь…');
+    setBusy(true);
+    setStatus(toRussian ? 'DeepSeek проверяет смысл перевода…' : 'DeepSeek проверяет смысл, грамматику и словарь…');
     try {
       let job = pendingChecks[cardIndex];
       if (!job || job.answer !== answer) {
@@ -3194,7 +3206,10 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
       }
       const verdict = await checkWithRetries(job, current);
       if (current !== epoch) return;
-      if (!validVerdict(verdict)) throw new Error('Получен неполный результат. Повторите проверку.');
+      if (!validVerdict(verdict)) {
+        pendingChecks[cardIndex] = null;
+        throw new Error('Получен неполный результат. Повторите проверку.');
+      }
       results[cardIndex] = { answer, verdict };
       pendingChecks[cardIndex] = null;
       feedback.replaceChildren(); feedback.hidden = false;
@@ -3232,7 +3247,9 @@ function initializeSentencePractice({ config, snapshot, speakChinese }) {
     list.replaceChildren();
     results.forEach((item, id) => {
       const row = element('article', 'sentences-review');
-      row.append(element('h3', '', (id + 1) + '. ' + session.cards[id].ru), element('p', '', 'Ваш ответ: ' + item.answer));
+      const heading = element('h3', '', (id + 1) + '. ' + session.cards[id][promptKey]);
+      if (toRussian) heading.lang = 'zh-CN';
+      row.append(heading, element('p', '', 'Ваш ответ: ' + item.answer));
       displayCardResult(row, item); list.append(row);
     });
     resetBtn.textContent = 'Новый раунд'; setStatus();
@@ -3484,7 +3501,8 @@ function initializeSentenceMenu() {
 }
 
 function initializeSentences({ config, snapshot, speakChinese }) {
-  initializeSentencePractice({ config, snapshot, speakChinese });
+  initializeSentencePractice({ config, snapshot, speakChinese }, 'practice-testing');
+  initializeSentencePractice({ config, snapshot, speakChinese }, 'practice-zh-to-ru', 'zh-to-ru');
   initializeSentenceAnalysis(config);
   initializeSentenceMenu();
 }
