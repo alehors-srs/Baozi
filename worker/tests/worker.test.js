@@ -45,6 +45,12 @@ function api(path, body, origin = 'https://alehors-srs.github.io') {
 const session = () => ({ v: 1, site: 'baozi', exp: Date.now() + 600000, words, cards });
 const verdict = () => ({ meaningCorrect: true, grammarCorrect: true, vocabularyAllowed: true,
   tokens: cards[0].tokens, outsideWords: [], feedback: 'Правильный перевод.' });
+const audit = levels => ({ reviews: levels.map((level, index) => ({ index, valid: true, level, reason: 'Верно' })) });
+function longer(card, length) {
+  const tokens = Array.from({ length }, (_, index) => card.tokens[index % card.tokens.length]);
+  const zh = tokens.map(id => words.find(word => word.id === id).char).join('');
+  return { ...card, tokens, zh };
+}
 
 test('whole dictionary entries only: known compound does not permit its individual characters', () => {
   const compoundWords = prepareDictionary([
@@ -168,20 +174,14 @@ test('malformed, oversized and unknown-site requests never reach the model', asy
 });
 
 test('mixed round fills verified quotas and uses medium cards before surplus easy ones', async () => {
-  const longer = (card, length) => {
-    const tokens = Array.from({ length }, (_, index) => card.tokens[index % card.tokens.length]);
-    const zh = tokens.map(id => words.find(word => word.id === id).char).join('');
-    return { ...card, tokens, zh };
-  };
   const candidates = cards.map((card, index) => index < 3 ? card : longer(card, index < 7 ? 6 : 9));
-  const reviews = levels => ({ reviews: levels.map((level, index) => ({ index, valid: true, level, reason: 'Верно' })) });
   const levels = ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard'];
-  const calls = mockQueue([{ cards: candidates }, reviews(levels)]);
+  const calls = mockQueue([{ cards: candidates }, audit(levels)]);
   assert.deepEqual((await generateRound(words, env, signal())).map(card => card.tokens.length), [3, 3, 3, 6, 6, 6, 6, 9, 9, 9]);
   assert.equal(calls.length, 2);
 
   // A long list rated medium cannot satisfy a hard quota, but can be used as a fallback.
-  const fallbackCalls = mockQueue([{ cards: candidates }, reviews(levels.map(level => level === 'hard' ? 'medium' : level)),
+  const fallbackCalls = mockQueue([{ cards: candidates }, audit(levels.map(level => level === 'hard' ? 'medium' : level)),
     { cards: [] }]);
   assert.equal((await generateRound(words, env, signal())).length, 10);
   assert.deepEqual(JSON.parse(fallbackCalls[2].messages[1].content).mix, { easy: 0, medium: 0, hard: 3 });
@@ -293,6 +293,130 @@ function verdictHarness(Job, binding, path, overrides = {}) {
   };
   return { instances, env: jobEnv, send: (route, body) => worker.fetch(api(path + route, body), jobEnv) };
 }
+
+for (const direction of ['ru-to-zh', 'zh-to-ru']) {
+  for (const difficulty of ['mixed', 'easy', 'medium', 'hard']) {
+    test(`both generation routes and all check routes accept a ${difficulty} round (${direction})`, async () => {
+      const mixed = difficulty === 'mixed';
+      const size = mixed ? 10 : 5;
+      const levels = mixed ? ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard']
+        : [...Array(5).fill(difficulty), 'easy', difficulty, 'hard'];
+      const lengths = { easy: 3, medium: 6, hard: 9 };
+      const accepted = cards.slice(0, size).map((card, index) => longer(card, lengths[levels[index]]));
+      const candidates = mixed ? accepted
+        : [...accepted, longer(cards[5], difficulty === 'easy' ? 6 : lengths[difficulty]),
+          longer(cards[6], lengths[difficulty]), longer(cards[7], difficulty === 'hard' ? 6 : 9)];
+      if (difficulty === 'easy') levels[5] = 'medium';
+      const last = accepted.at(-1);
+      const toRussian = direction === 'zh-to-ru';
+      const promptKey = toRussian ? 'zh' : 'ru';
+      const answerKey = toRussian ? 'ru' : 'zh';
+      const grading = toRussian ? { correct: true, feedback: 'Верно.' } : { ...verdict(), tokens: last.tokens };
+      const generation = [{ cards: candidates }, audit(levels)];
+      const calls = mockQueue([...generation, ...generation, grading, grading]);
+      const checks = checkHarness();
+      const rounds = verdictHarness(RoundJob, 'ROUND_JOBS', '/sentences/', checks.env);
+      const job = { site: 'baozi', words: source, direction, difficulty, jobId: crypto.randomUUID() };
+      const prompts = accepted.map((card, id) => ({ id, [promptKey]: card[promptKey] }));
+
+      const generated = await rounds.send('generate', job);
+      assert.equal(generated.status, 200);
+      const immediateRound = await generated.json();
+      assert.deepEqual(immediateRound.cards, prompts);
+      const { token } = immediateRound;
+      const submission = { site: job.site, token, answer: last[answerKey], index: size - 1 };
+
+      assert.equal((await rounds.send('start', job)).status, 202);
+      assert.equal((await rounds.send('start', job)).status, 202);
+      const conflict = { ...job, difficulty: mixed ? 'hard' : 'mixed' };
+      assert.equal((await rounds.send('start', conflict)).status, 409);
+      const instance = rounds.instances.get('baozi:' + job.jobId);
+      assert.equal((await instance.storage.get('job')).difficulty, difficulty);
+      await instance.job.alarm();
+      const status = await rounds.send('status', { site: job.site, jobId: job.jobId });
+      assert.equal(status.status, 200);
+      const { round } = await status.json();
+      assert.deepEqual(round.cards, prompts);
+      assert.deepEqual((await (await rounds.send('start', job)).json()).round, round);
+      assert.equal((await rounds.send('start', conflict)).status, 409);
+
+      const checked = await rounds.send('check', submission);
+      assert.equal(checked.status, 200);
+      const checkedVerdict = await checked.json();
+      assert.equal(checkedVerdict.correct, true);
+      assert.equal(checkedVerdict.reference, last[answerKey]);
+      assert.equal((await rounds.send('check', { ...submission, index: size })).status, 400);
+      const checkJob = { ...submission, token: round.token, checkId: crypto.randomUUID() };
+      assert.equal((await checks.send('start', checkJob)).status, 202);
+      await checks.instances.get('baozi:' + checkJob.checkId).job.alarm();
+      assert.deepEqual(await (await checks.send('status', checkJob)).json(), { status: 'done', verdict: checkedVerdict });
+      for (const route of ['start', 'status']) {
+        assert.equal((await checks.send(route, { ...checkJob, index: size })).status, 400);
+      }
+
+      assert.equal(calls.length, 6);
+      for (const call of [calls[0], calls[2]]) {
+        const target = JSON.parse(call.messages[1].content);
+        assert.equal(target.mode, mixed ? 'mixed' : 'single');
+        if (!mixed) assert.equal(target.difficulty, difficulty);
+      }
+    });
+  }
+}
+
+test('single-level generation retries only the requested level and explains a shortage', async () => {
+  const qualified = cards.slice(0, 4).map(card => longer(card, 9));
+  const tooShort = longer(cards[4], 6);
+  const easierGrammar = longer(cards[5], 9);
+  const calls = mockQueue([
+    { cards: qualified }, audit(Array(4).fill('hard')),
+    { cards: [qualified[0], tooShort] }, audit(['hard']),
+    { cards: [easierGrammar] }, audit(['medium'])
+  ]);
+  const result = await worker.fetch(api('/sentences/generate', { site: 'baozi', words: source, difficulty: 'hard' }), env);
+  assert.equal(result.status, 422);
+  const failure = await result.json();
+  assert.equal(failure.code, 'INSUFFICIENT_EXERCISES');
+  assert.match(failure.error, /Попробуйте ещё раз или выберите «Смешанный»/);
+  assert.equal(calls.length, 6);
+  assert.deepEqual([0, 2, 4].map(index => {
+    const { mode, difficulty, count } = JSON.parse(calls[index].messages[1].content);
+    return [mode, difficulty, count];
+  }), [['single', 'hard', 8], ['single', 'hard', 4], ['single', 'hard', 4]]);
+});
+
+test('unknown difficulty never reaches the model or schedules a job', async () => {
+  const calls = mockQueue([]);
+  const rounds = verdictHarness(RoundJob, 'ROUND_JOBS', '/sentences/');
+  for (const difficulty of [null, '', 'unknown', 'constructor', ['easy']]) {
+    for (const route of ['start', 'generate']) {
+      const result = await rounds.send(route, { site: 'baozi', jobId: crypto.randomUUID(), words: source, difficulty });
+      assert.equal(result.status, 400);
+      assert.equal((await result.json()).code, 'DIFFICULTY');
+    }
+  }
+  assert.equal(calls.length, 0);
+  assert.ok([...rounds.instances.values()].every(instance => !instance.alarm()));
+});
+
+test('a stored round job without difficulty resumes as mixed', async () => {
+  const rounds = verdictHarness(RoundJob, 'ROUND_JOBS', '/sentences/');
+  const job = { site: 'baozi', jobId: crypto.randomUUID(), words: source };
+  const calls = mockQueue([{ cards }, audit(Array(10).fill('easy')), { cards: [] }]);
+  assert.equal((await rounds.send('start', job)).status, 202);
+  const instance = rounds.instances.get('baozi:' + job.jobId);
+  const stored = await instance.storage.get('job');
+  delete stored.difficulty;
+  await instance.storage.put('job', stored);
+  assert.equal((await rounds.send('start', { ...job, difficulty: 'mixed' })).status, 202);
+  assert.equal((await rounds.send('start', { ...job, difficulty: 'hard' })).status, 409);
+  await instance.job.alarm();
+  const retried = await rounds.send('start', job);
+  assert.equal(retried.status, 200);
+  assert.equal((await retried.json()).round.cards.length, 10);
+  assert.equal(calls.length, 3);
+});
+
 async function checkBody(overrides = {}) {
   return { site: 'baozi', token: await sealSession(session(), env.DEEPSEEK_API_KEY),
     checkId: crypto.randomUUID(), index: 0, answer: cards[0].zh, ...overrides };

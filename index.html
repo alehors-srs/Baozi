@@ -392,10 +392,19 @@
               data-practice-panel="analysis">Анализ предложений</button>
     </div>
     <div id="practice-testing" hidden>
-    <p class="subtitle">Переведите 10 предложений с русского на китайский</p>
+    <p class="subtitle">Переведите <span id="sentences-count">10</span> предложений с русского на китайский</p>
     <div id="sentences-start" class="sentences-start">
       <p>DeepSeek составит задания из слов вашего словаря.</p>
       <p>Введите перевод иероглифами.</p>
+      <div class="test-settings sentences-difficulty">
+        <label for="sentences-difficulty">Сложность</label>
+        <select class="test-count-select" id="sentences-difficulty" autocomplete="off">
+          <option value="mixed" selected>Смешанный</option>
+          <option value="easy">Простой</option>
+          <option value="medium">Средний</option>
+          <option value="hard">Сложный</option>
+        </select>
+      </div>
       <button type="button" class="test-btn" id="sentences-start-btn">Начать раунд</button>
     </div>
     <p id="sentences-status" class="sentences-status" role="status" aria-live="polite"></p>
@@ -424,10 +433,19 @@
     <button type="button" class="sentences-reset test-restart-during" id="sentences-reset-btn" hidden>Начать сначала</button>
     </div>
     <div id="practice-zh-to-ru" hidden>
-      <p class="subtitle">Переведите 10 предложений с китайского на русский</p>
+      <p class="subtitle">Переведите <span id="sentences-zh-to-ru-count">10</span> предложений с китайского на русский</p>
       <div id="sentences-zh-to-ru-start" class="sentences-start">
         <p>DeepSeek составит задания из слов вашего словаря.</p>
         <p>Введите перевод на русском.</p>
+        <div class="test-settings sentences-difficulty">
+          <label for="sentences-zh-to-ru-difficulty">Сложность</label>
+          <select class="test-count-select" id="sentences-zh-to-ru-difficulty" autocomplete="off">
+            <option value="mixed" selected>Смешанный</option>
+            <option value="easy">Простой</option>
+            <option value="medium">Средний</option>
+            <option value="hard">Сложный</option>
+          </select>
+        </div>
         <button type="button" class="test-btn" id="sentences-zh-to-ru-start-btn">Начать раунд</button>
       </div>
       <p id="sentences-zh-to-ru-status" class="sentences-status" role="status" aria-live="polite"></p>
