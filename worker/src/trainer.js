@@ -71,13 +71,18 @@ const ROUND_MIX = Object.freeze({ easy: 3, medium: 4, hard: 3 });
 const MIXED_DIFFICULTY = 'mixed';
 const MIXED_ROUND_SIZE = Object.values(ROUND_MIX).reduce((sum, count) => sum + count, 0);
 const SINGLE_LEVEL_ROUND_SIZE = 5;
+const MIN_SINGLE_HARD_TOKENS = 6;
+const MIN_MIXED_HARD_TOKENS = 9;
+const MAX_GENERATED_TOKENS = 12;
 
 const GENERATE = RULES + `
 Generate DIFFERENT translation exercises, Russian to simplified Chinese.
 Count length by dictionary entry IDs in the Chinese answer, including repetitions, not by characters.
 Easy: 3–5 entries, one thought or a natural conversational expression.
 Medium: 6–8 entries, combine details such as time, destination, method of travel, negation or a question.
-Hard: 9–12 entries, two meaningfully connected parts, such as an action and a reason or two connected plans.
+Hard: ${MIN_SINGLE_HARD_TOKENS}–${MAX_GENERATED_TOKENS} entries when mode is single and difficulty is hard,
+${MIN_MIXED_HARD_TOKENS}–${MAX_GENERATED_TOKENS} entries otherwise. Hard sentences require two meaningfully connected parts,
+such as an action and a reason, a condition and its result, or two connected actions.
 Style examples only: «Очень приятно с тобой познакомиться», «Мы на такси поедем в супермаркет»,
 «Я купила маме много пельменей, она их очень любит», «Завтра я хочу позвонить младшей сестре, очень скучаю по ней».
 Adapt the structures to available words and particles. Do not copy an example that the dictionary cannot express.
@@ -90,7 +95,7 @@ Aim for count candidates, including spares for cards that may fail validation.
 Return JSON {"cards":[{"ru":"Я пью чай.","zh":"我喝茶。","tokens":["w0","w1","w2"],"grammar":"Краткое описание конструкции и необходимых частиц"}]}.
 The example is a schema illustration ONLY; never use example words unless they are in the supplied dictionary.
 tokens must list dictionary entry ids IN ORDER, including repeated words, and spell exactly zh excluding spaces/punctuation.
-Use 3–12 dictionary entries per card. Avoid names unless present in the words dictionary.
+Use 3–${MAX_GENERATED_TOKENS} dictionary entries per card. Avoid names unless present in the words dictionary.
 Vary verbs, subjects and sentence types where vocabulary permits. Do not repeat excluded prompts or translations.
 If you cannot make enough valid different sentences, return fewer. Never add vocabulary to fill the quota.`;
 
@@ -230,6 +235,7 @@ export async function openSession(token, secret, site) {
 
 export async function generateRound(words, env, signal, difficulty = MIXED_DIFFICULTY) {
   const mixed = difficulty === MIXED_DIFFICULTY;
+  const minHardTokens = difficulty === 'hard' ? MIN_SINGLE_HARD_TOKENS : MIN_MIXED_HARD_TOKENS;
   const buckets = { easy: [], medium: [], hard: [] };
   const levels = Object.keys(ROUND_MIX);
   const ruSeen = new Set(), zhSeen = new Set();
@@ -262,7 +268,7 @@ export async function generateRound(words, env, signal, difficulty = MIXED_DIFFI
     const candidates = [];
     const localRu = new Set(ruSeen), localZh = new Set(zhSeen);
     for (const card of (Array.isArray(generated.cards) ? generated.cards.slice(0, 20) : [])) {
-      if (!validCard(card, words) || card.tokens.length < 3 || card.tokens.length > 12) continue;
+      if (!validCard(card, words) || card.tokens.length < 3 || card.tokens.length > MAX_GENERATED_TOKENS) continue;
       const ru = plain(card.ru).toLowerCase().replace(/ё/g, 'е'), zh = plain(card.zh);
       if (localRu.has(ru) || localZh.has(zh)) continue;
       localRu.add(ru); localZh.add(zh);
@@ -284,7 +290,7 @@ export async function generateRound(words, env, signal, difficulty = MIXED_DIFFI
       const card = candidates[index];
       const grammarLevel = levels.indexOf(reviews[0].level);
       if (grammarLevel < 0) continue;
-      const lengthLevel = card.tokens.length >= 9 ? 2 : card.tokens.length >= 6 ? 1 : 0;
+      const lengthLevel = card.tokens.length >= minHardTokens ? 2 : card.tokens.length >= 6 ? 1 : 0;
       const level = levels[Math.min(grammarLevel, lengthLevel)];
       buckets[level].push(card);
       ruSeen.add(plain(card.ru).toLowerCase().replace(/ё/g, 'е')); zhSeen.add(plain(card.zh));
