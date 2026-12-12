@@ -1,4 +1,8 @@
 // Общий модуль Baozi и Chinese-quiz. Секретов и эталонных ответов до проверки здесь нет.
+function roundSize(difficulty) {
+  return difficulty === 'mixed' ? 10 : 5;
+}
+
 function initializeSentencePractice({ config, snapshot, speakChinese }, panelId, direction) {
   const toRussian = direction === 'zh-to-ru';
   const promptKey = toRussian ? 'zh' : 'ru';
@@ -6,6 +10,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
   const panel = document.getElementById(panelId);
   const byId = id => document.getElementById(prefix + id);
   const start = byId('start'), startBtn = byId('start-btn'), status = byId('status');
+  const difficulty = byId('difficulty'), count = byId('count');
   const round = byId('round'), progress = byId('progress'), prompt = byId('prompt');
   const form = byId('form'), input = byId('answer'), checkBtn = byId('check-btn');
   const feedback = byId('feedback'), nextBtn = byId('next-btn'), prevBtn = byId('prev-btn');
@@ -27,6 +32,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
   function setBusy(value) {
     busy = value;
     startBtn.disabled = value;
+    difficulty.disabled = value || pendingJob !== null;
     checkBtn.disabled = value || !!results[index];
     nextBtn.disabled = value;
     prevBtn.disabled = value || index === 0;
@@ -97,7 +103,9 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
       try {
         const value = job.started
           ? await request('/sentences/status', { jobId: job.id }, 8000)
-          : await request('/sentences/start', { jobId: job.id, words: job.words, direction }, 20000);
+          : await request('/sentences/start', {
+            jobId: job.id, words: job.words, direction, difficulty: job.difficulty
+          }, 20000);
         lastProblem = '';
         if (value.status === 'done') return value.round;
         if (value.status !== 'pending') throw new Error('Worker вернул неизвестный статус задания.');
@@ -124,7 +132,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
   }
   function showCard() {
     const saved = results[index];
-    progress.textContent = 'Предложение ' + (index + 1) + ' из 10';
+    progress.textContent = 'Предложение ' + (index + 1) + ' из ' + session.cards.length;
     prompt.textContent = session.cards[index][promptKey];
     input.value = saved ? saved.answer : (drafts[index] || '');
     checkBtn.hidden = !!saved;
@@ -136,7 +144,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
       displayCardResult(feedback, saved);
     }
     nextBtn.hidden = false;
-    nextBtn.textContent = index === 9 ? 'Показать результат' : 'Следующее';
+    nextBtn.textContent = index === session.cards.length - 1 ? 'Показать результат' : 'Следующее';
     setBusy(false);
     setStatus();
     // Просмотр восстанавливает сохранённый ответ, курсор устанавливается вручную.
@@ -149,22 +157,30 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
     input.value = ''; list.replaceChildren(); feedback.replaceChildren();
     startBtn.textContent = 'Начать раунд'; setBusy(false); setStatus();
   }
+  function updateCount() {
+    count.textContent = roundSize(difficulty.value);
+  }
+  difficulty.addEventListener('change', updateCount);
+  updateCount();
+
   startBtn.addEventListener('click', async () => {
     if (busy) return;
     const current = ++epoch;
+    const level = pendingJob?.difficulty ?? difficulty.value;
+    const expectedSize = roundSize(level);
     setBusy(true); resetBtn.hidden = false;
-    setStatus('DeepSeek составляет и проверяет 10 предложений. Это может занять до двух с половиной минут.');
+    setStatus('DeepSeek составляет и проверяет ' + expectedSize + ' предложений. Это может занять до двух с половиной минут.');
     startBtn.textContent = 'Готовим раунд…';
     try {
       if (!pendingJob) {
         const words = snapshot();
         if (!Array.isArray(words)) throw new Error('Не удалось загрузить словарь words.');
-        pendingJob = { id: crypto.randomUUID(), words, started: false };
+        pendingJob = { id: crypto.randomUUID(), words, difficulty: level, started: false };
       }
       const value = await waitForRound(pendingJob, current);
       if (current !== epoch) return;
       pendingJob = null;
-      if (typeof value.token !== 'string' || !Number.isFinite(value.expiresAt) || !Array.isArray(value.cards) || value.cards.length !== 10 ||
+      if (typeof value?.token !== 'string' || !Number.isFinite(value.expiresAt) || !Array.isArray(value.cards) || value.cards.length !== expectedSize ||
           value.cards.some((card, id) => card?.id !== id || typeof card[promptKey] !== 'string')) throw new Error('Worker вернул неполный раунд. Попробуйте ещё раз.');
       session = value; results = []; drafts = []; pendingChecks = []; index = 0;
       start.hidden = true; result.hidden = true; round.hidden = false;
@@ -278,7 +294,6 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
       feedback.className = 'sentences-feedback ' + (verdict.correct ? 'is-correct' : 'is-wrong');
       displayVerdict(feedback, verdict);
       checkBtn.hidden = true; nextBtn.hidden = false;
-      nextBtn.textContent = cardIndex === 9 ? 'Показать результат' : 'Следующее';
       setStatus();
     } catch (error) {
       if (current === epoch) {
@@ -303,9 +318,9 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
       results[index] = { answer: input.value, skipped: true, verdict: { correct: false } };
       pendingChecks[index] = null;
     }
-    if (index < 9) { index++; showCard(); return; }
+    if (index < session.cards.length - 1) { index++; showCard(); return; }
     round.hidden = true; result.hidden = false;
-    score.textContent = 'Результат: ' + results.filter(item => item.verdict.correct).length + ' из 10';
+    score.textContent = 'Результат: ' + results.filter(item => item.verdict.correct).length + ' из ' + session.cards.length;
     list.replaceChildren();
     results.forEach((item, id) => {
       const row = element('article', 'sentences-review');
