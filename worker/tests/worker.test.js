@@ -187,6 +187,18 @@ test('mixed round fills verified quotas and uses medium cards before surplus eas
   assert.deepEqual(JSON.parse(fallbackCalls[2].messages[1].content).mix, { easy: 0, medium: 0, hard: 3 });
 });
 
+test('mixed hard quota still requires nine dictionary entries', async () => {
+  const lengths = [3, 3, 3, 6, 6, 6, 6, 6, 8, 9];
+  const candidates = cards.map((card, index) => longer(card, lengths[index]));
+  const levels = ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard'];
+  const calls = mockQueue([{ cards: candidates }, audit(levels), { cards: [] }]);
+
+  const selected = await generateRound(words, env, signal());
+  assert.equal(selected.length, 10);
+  assert.match(calls[0].messages[0].content, /Hard: 6–12 entries when mode is single and difficulty is hard,\s+9–12 entries otherwise/);
+  assert.deepEqual(JSON.parse(calls[2].messages[1].content).mix, { easy: 0, medium: 0, hard: 2 });
+});
+
 test('last attempt fills missing cards without a difficulty quota and still audits every candidate', async () => {
   const approve = cards => ({ reviews: cards.map((_, index) => ({ index, valid: true, level: 'easy', reason: 'Верно' })) });
   const first = cards.slice(0, 8);
@@ -302,10 +314,12 @@ for (const direction of ['ru-to-zh', 'zh-to-ru']) {
       const levels = mixed ? ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard']
         : [...Array(5).fill(difficulty), 'easy', difficulty, 'hard'];
       const lengths = { easy: 3, medium: 6, hard: 9 };
-      const accepted = cards.slice(0, size).map((card, index) => longer(card, lengths[levels[index]]));
+      const hardLengths = [6, 8, 9, 10, 12];
+      const accepted = cards.slice(0, size).map((card, index) =>
+        longer(card, difficulty === 'hard' ? hardLengths[index] : lengths[levels[index]]));
       const candidates = mixed ? accepted
         : [...accepted, longer(cards[5], difficulty === 'easy' ? 6 : lengths[difficulty]),
-          longer(cards[6], lengths[difficulty]), longer(cards[7], difficulty === 'hard' ? 6 : 9)];
+          longer(cards[6], lengths[difficulty]), longer(cards[7], difficulty === 'hard' ? 5 : 9)];
       if (difficulty === 'easy') levels[5] = 'medium';
       const last = accepted.at(-1);
       const toRussian = direction === 'zh-to-ru';
@@ -366,11 +380,12 @@ for (const direction of ['ru-to-zh', 'zh-to-ru']) {
 
 test('single-level generation retries only the requested level and explains a shortage', async () => {
   const qualified = cards.slice(0, 4).map(card => longer(card, 9));
-  const tooShort = longer(cards[4], 6);
-  const easierGrammar = longer(cards[5], 9);
+  const tooShort = longer(cards[4], 5);
+  const easierGrammar = longer(cards[5], 8);
+  const tooLong = longer(cards[6], 13);
   const calls = mockQueue([
     { cards: qualified }, audit(Array(4).fill('hard')),
-    { cards: [qualified[0], tooShort] }, audit(['hard']),
+    { cards: [qualified[0], tooShort, tooLong] }, audit(['hard']),
     { cards: [easierGrammar] }, audit(['medium'])
   ]);
   const result = await worker.fetch(api('/sentences/generate', { site: 'baozi', words: source, difficulty: 'hard' }), env);
@@ -379,6 +394,7 @@ test('single-level generation retries only the requested level and explains a sh
   assert.equal(failure.code, 'INSUFFICIENT_EXERCISES');
   assert.match(failure.error, /Попробуйте ещё раз или выберите «Смешанный»/);
   assert.equal(calls.length, 6);
+  assert.deepEqual(JSON.parse(calls[3].messages[1].content).cards, [tooShort]);
   assert.deepEqual([0, 2, 4].map(index => {
     const { mode, difficulty, count } = JSON.parse(calls[index].messages[1].content);
     return [mode, difficulty, count];
