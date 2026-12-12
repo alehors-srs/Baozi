@@ -2938,7 +2938,7 @@ function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, 
   modules["sentences.js"] = (() => {
 // Общий модуль Baozi и Chinese-quiz. Секретов и эталонных ответов до проверки здесь нет.
 function roundSize(difficulty) {
-  return difficulty === 'mixed' ? 10 : 5;
+  return difficulty === 'hard' ? 5 : 10;
 }
 
 function initializeSentencePractice({ config, snapshot, speakChinese }, panelId, direction) {
@@ -3042,7 +3042,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
         const value = job.started
           ? await request('/sentences/status', { jobId: job.id }, 8000)
           : await request('/sentences/start', {
-            jobId: job.id, words: job.words, direction, difficulty: job.difficulty
+            jobId: job.id, words: job.words, direction, difficulty: job.difficulty, roundSize: job.roundSize
           }, 20000);
         lastProblem = '';
         if (value.status === 'done') return value.round;
@@ -3113,7 +3113,7 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
       if (!pendingJob) {
         const words = snapshot();
         if (!Array.isArray(words)) throw new Error('Не удалось загрузить словарь words.');
-        pendingJob = { id: crypto.randomUUID(), words, difficulty: level, started: false };
+        pendingJob = { id: crypto.randomUUID(), words, difficulty: level, roundSize: expectedSize, started: false };
       }
       const value = await waitForRound(pendingJob, current);
       if (current !== epoch) return;

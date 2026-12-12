@@ -310,17 +310,17 @@ for (const direction of ['ru-to-zh', 'zh-to-ru']) {
   for (const difficulty of ['mixed', 'easy', 'medium', 'hard']) {
     test(`both generation routes and all check routes accept a ${difficulty} round (${direction})`, async () => {
       const mixed = difficulty === 'mixed';
-      const size = mixed ? 10 : 5;
+      const size = difficulty === 'hard' ? 5 : 10;
       const levels = mixed ? ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard']
-        : [...Array(5).fill(difficulty), 'easy', difficulty, 'hard'];
+        : Array(size).fill(difficulty);
       const lengths = { easy: 3, medium: 6, hard: 9 };
       const hardLengths = [6, 8, 9, 10, 12];
       const accepted = cards.slice(0, size).map((card, index) =>
         longer(card, difficulty === 'hard' ? hardLengths[index] : lengths[levels[index]]));
-      const candidates = mixed ? accepted
-        : [...accepted, longer(cards[5], difficulty === 'easy' ? 6 : lengths[difficulty]),
-          longer(cards[6], lengths[difficulty]), longer(cards[7], difficulty === 'hard' ? 5 : 9)];
-      if (difficulty === 'easy') levels[5] = 'medium';
+      const candidates = difficulty === 'hard'
+        ? [...accepted, longer(cards[5], 9), longer(cards[6], 5)]
+        : accepted;
+      if (difficulty === 'hard') levels.push('easy', 'hard');
       const last = accepted.at(-1);
       const toRussian = direction === 'zh-to-ru';
       const promptKey = toRussian ? 'zh' : 'ru';
@@ -330,7 +330,7 @@ for (const direction of ['ru-to-zh', 'zh-to-ru']) {
       const calls = mockQueue([...generation, ...generation, grading, grading]);
       const checks = checkHarness();
       const rounds = verdictHarness(RoundJob, 'ROUND_JOBS', '/sentences/', checks.env);
-      const job = { site: 'baozi', words: source, direction, difficulty, jobId: crypto.randomUUID() };
+      const job = { site: 'baozi', words: source, direction, difficulty, roundSize: size, jobId: crypto.randomUUID() };
       const prompts = accepted.map((card, id) => ({ id, [promptKey]: card[promptKey] }));
 
       const generated = await rounds.send('generate', job);
@@ -342,10 +342,12 @@ for (const direction of ['ru-to-zh', 'zh-to-ru']) {
 
       assert.equal((await rounds.send('start', job)).status, 202);
       assert.equal((await rounds.send('start', job)).status, 202);
-      const conflict = { ...job, difficulty: mixed ? 'hard' : 'mixed' };
+      const conflict = { ...job, difficulty: mixed ? 'hard' : 'mixed', roundSize: mixed ? 5 : 10 };
       assert.equal((await rounds.send('start', conflict)).status, 409);
       const instance = rounds.instances.get('baozi:' + job.jobId);
-      assert.equal((await instance.storage.get('job')).difficulty, difficulty);
+      const stored = await instance.storage.get('job');
+      assert.equal(stored.difficulty, difficulty);
+      assert.equal(stored.roundSize, size);
       await instance.job.alarm();
       const status = await rounds.send('status', { site: job.site, jobId: job.jobId });
       assert.equal(status.status, 200);
@@ -372,6 +374,7 @@ for (const direction of ['ru-to-zh', 'zh-to-ru']) {
       for (const call of [calls[0], calls[2]]) {
         const target = JSON.parse(call.messages[1].content);
         assert.equal(target.mode, mixed ? 'mixed' : 'single');
+        assert.equal(target.count, size + 3);
         if (!mixed) assert.equal(target.difficulty, difficulty);
       }
     });
@@ -423,6 +426,7 @@ test('a stored round job without difficulty resumes as mixed', async () => {
   const instance = rounds.instances.get('baozi:' + job.jobId);
   const stored = await instance.storage.get('job');
   delete stored.difficulty;
+  delete stored.roundSize;
   await instance.storage.put('job', stored);
   assert.equal((await rounds.send('start', { ...job, difficulty: 'mixed' })).status, 202);
   assert.equal((await rounds.send('start', { ...job, difficulty: 'hard' })).status, 409);
@@ -431,6 +435,40 @@ test('a stored round job without difficulty resumes as mixed', async () => {
   assert.equal(retried.status, 200);
   assert.equal((await retried.json()).round.cards.length, 10);
   assert.equal(calls.length, 3);
+});
+
+test('a legacy easy job keeps five cards and cannot be restarted at the new size', async () => {
+  const calls = mockQueue([{ cards }, audit(Array(cards.length).fill('easy'))]);
+  const rounds = verdictHarness(RoundJob, 'ROUND_JOBS', '/sentences/');
+  const job = { site: 'chinese-quiz', jobId: crypto.randomUUID(), words: source, difficulty: 'easy' };
+  assert.equal((await rounds.send('start', job)).status, 202);
+  const instance = rounds.instances.get('chinese-quiz:' + job.jobId);
+  const stored = await instance.storage.get('job');
+  delete stored.roundSize;
+  await instance.storage.put('job', stored);
+  assert.equal((await rounds.send('start', { ...job, roundSize: 10 })).status, 409);
+  assert.equal((await rounds.send('start', job)).status, 202);
+  await instance.job.alarm();
+  const response = await rounds.send('status', { site: job.site, jobId: job.jobId });
+  assert.equal(response.status, 200);
+  const { round } = await response.json();
+  assert.equal(round.cards.length, 5);
+  assert.equal((await openSession(round.token, env.DEEPSEEK_API_KEY, job.site)).cards.length, 5);
+  assert.equal(JSON.parse(calls[0].messages[1].content).count, 8);
+});
+
+test('both generation routes reject a size that does not match the selected difficulty', async () => {
+  const calls = mockQueue([]);
+  const rounds = verdictHarness(RoundJob, 'ROUND_JOBS', '/sentences/');
+  for (const [difficulty, roundSize] of [['easy', 5], ['medium', '10'], ['hard', 10], ['mixed', null]]) {
+    for (const route of ['start', 'generate']) {
+      const result = await rounds.send(route, { site: 'baozi', jobId: crypto.randomUUID(), words: source, difficulty, roundSize });
+      assert.equal(result.status, 400);
+      assert.equal((await result.json()).code, 'ROUND_SIZE');
+    }
+  }
+  assert.equal(calls.length, 0);
+  assert.ok([...rounds.instances.values()].every(instance => !instance.alarm()));
 });
 
 async function checkBody(overrides = {}) {
