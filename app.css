@@ -77,15 +77,18 @@
 }
 
   /* Tabs */
-.tabs {
+.tabs, .sentences-switch {
   --tab-columns: 3;
   --tab-gap: 12px;
   --tab-ratio: 1.5;
+  --tab-menu-width: 540px;
+}
+.tabs {
   container-type: inline-size;
   display: grid;
   grid-template-columns: repeat(var(--tab-columns), minmax(0, 1fr));
   gap: var(--tab-gap);
-  max-width: 540px;
+  max-width: var(--tab-menu-width);
   margin: 0 auto 10px;
 }
 .hsk-stats {
@@ -555,10 +558,10 @@ button { touch-action: manipulation; }
   .dict-item-editable .dict-char { max-width: 34%; font-size: 26px; }
   .test-settings label { font-size: 14px; }
   .test-settings .test-count-select { font-size: 14px; padding-inline: 8px; }
-  .tabs {
+  .tabs, .sentences-switch {
     --tab-columns: 2;
     --tab-gap: 10px;
-    max-width: 360px;
+    --tab-menu-width: 360px;
   }
   .card-top { flex-wrap: wrap; gap: 10px; }
   .char { min-width: 0; font-size: 34px; }
@@ -830,9 +833,13 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
   margin: 0 auto 20px;
 }
 .ai-practice-switch.sentences-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
   width: 100%;
-  max-width: 540px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: var(--tab-menu-width);
+  gap: var(--tab-gap);
 }
 .ai-practice-switch .test-btn {
   width: 100%;
@@ -841,8 +848,13 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
   padding: 12px;
 }
 .sentences-switch .test-btn {
+  width: calc((100% - (var(--tab-columns) - 1) * var(--tab-gap)) / var(--tab-columns));
   min-height: 56px;
+  aspect-ratio: var(--tab-ratio);
   padding-inline: 4px;
+}
+.sentences-switch .test-btn:not([data-practice-panel="analysis"]) {
+  min-height: 0;
 }
 #tab-words [data-word-panel] {
   aspect-ratio: 3.0;
@@ -866,22 +878,13 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
 }
 
 @media (max-width: 540px) {
-  .ai-practice-switch.sentences-switch {
-    max-width: 360px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .sentences-switch .test-btn {
+    padding-block: 8px;
+  }
+  .sentences-switch .test-btn[data-practice-panel="analysis"] {
+    width: min(100%, 360px);
     aspect-ratio: auto;
-    padding: 8px;
-  }
-  .sentences-switch .test-btn:last-child {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 375px) {
-  .ai-practice-switch.sentences-switch {
-    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 8px;
   }
 }
 

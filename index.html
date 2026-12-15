@@ -383,15 +383,15 @@
 <!-- TAB 9: ИИ практика -->
 <div class="tab-content" id="tab9">
   <div class="sentences-wrap">
-    <div class="ai-practice-switch sentences-switch" role="group" aria-label="Подразделы предложений">
-      <button type="button" class="test-btn" aria-pressed="false" aria-controls="practice-testing"
+    <div id="sentences-menu" class="ai-practice-switch sentences-switch" role="group" aria-label="Подразделы предложений">
+      <button type="button" class="test-btn" id="practice-testing-button" aria-controls="practice-testing"
               data-practice-panel="testing">Перевод на китайский</button>
-      <button type="button" class="test-btn" aria-pressed="false" aria-controls="practice-zh-to-ru"
+      <button type="button" class="test-btn" id="practice-zh-to-ru-button" aria-controls="practice-zh-to-ru"
               data-practice-panel="zh-to-ru">Перевод на русский</button>
-      <button type="button" class="test-btn" aria-pressed="false" aria-controls="practice-analysis"
+      <button type="button" class="test-btn" id="practice-analysis-button" aria-controls="practice-analysis"
               data-practice-panel="analysis">Анализ предложений</button>
     </div>
-    <div id="practice-testing" hidden>
+    <section id="practice-testing" aria-labelledby="practice-testing-button" tabindex="-1" hidden>
     <p class="subtitle">Переведите <span id="sentences-count">10</span> предложений с русского на китайский</p>
     <div id="sentences-start" class="sentences-start">
       <p>DeepSeek составит задания из слов вашего словаря.</p>
@@ -431,8 +431,8 @@
       <div id="sentences-results-list"></div>
     </div>
     <button type="button" class="sentences-reset test-restart-during" id="sentences-reset-btn" hidden>Начать сначала</button>
-    </div>
-    <div id="practice-zh-to-ru" hidden>
+    </section>
+    <section id="practice-zh-to-ru" aria-labelledby="practice-zh-to-ru-button" tabindex="-1" hidden>
       <p class="subtitle">Переведите <span id="sentences-zh-to-ru-count">10</span> предложений с китайского на русский</p>
       <div id="sentences-zh-to-ru-start" class="sentences-start">
         <p>DeepSeek составит задания из слов вашего словаря.</p>
@@ -472,8 +472,8 @@
         <div id="sentences-zh-to-ru-results-list"></div>
       </div>
       <button type="button" class="sentences-reset test-restart-during" id="sentences-zh-to-ru-reset-btn" hidden>Начать сначала</button>
-    </div>
-    <div id="practice-analysis" hidden>
+    </section>
+    <section id="practice-analysis" aria-labelledby="practice-analysis-button" tabindex="-1" hidden>
       <p class="subtitle">Проверьте грамматику и естественность китайского текста. Можно использовать любые слова.</p>
       <form id="analysis-form" class="sentences-card">
         <label for="analysis-input">Ваш текст на китайском:</label>
@@ -488,7 +488,7 @@
       </form>
       <p id="analysis-status" class="sentences-status" role="status" aria-live="polite"></p>
       <div id="analysis-result" class="sentences-feedback" aria-live="polite" hidden></div>
-    </div>
+    </section>
   </div>
 </div>
 
