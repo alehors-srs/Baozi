@@ -507,11 +507,9 @@ function initializeSentenceMenu(resizeAnalysisInput) {
   const menu = document.getElementById('sentences-menu');
   if (!menu) return;
 
-  let activePanel = null;
   const labels = [...menu.querySelectorAll('button')].map(button => {
     const panel = document.getElementById(button.getAttribute('aria-controls'));
     button.addEventListener('click', () => {
-      activePanel = panel;
       menu.hidden = true;
       panel.hidden = false;
       panel.focus({ preventScroll: true });
@@ -524,13 +522,6 @@ function initializeSentenceMenu(resizeAnalysisInput) {
     label.textContent = button.textContent.trim();
     button.replaceChildren(label);
     return label;
-  });
-
-  document.getElementById('back-to-sections').addEventListener('click', () => {
-    if (!activePanel) return;
-    activePanel.hidden = true;
-    activePanel = null;
-    menu.hidden = false;
   });
 
   // Подгонка названий переключателей: до двух строк.

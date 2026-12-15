@@ -56,6 +56,7 @@ function initializeNavigation(wordPractice) {
   const backToSectionsButton = document.getElementById('back-to-sections');
   const dictionaryMain = document.getElementById('dictionary-main');
   const dictionaryPanels = document.querySelectorAll('#tab6 > .dictionary-panel');
+  const sentencesMenu = document.getElementById('sentences-menu');
   let lastSectionButton = null;
   let activeWordPanel;
 
@@ -79,6 +80,16 @@ function initializeNavigation(wordPractice) {
   });
 
   backToSectionsButton.addEventListener('click', () => {
+    const sentencePanel = sentencesMenu?.hidden
+      && document.querySelector('#tab9.active .sentences-wrap > section:not([hidden])');
+    if (sentencePanel) {
+      sentencePanel.hidden = true;
+      sentencesMenu.hidden = false;
+      sentencesMenu.querySelector(`[aria-controls="${sentencePanel.id}"]`).focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      return;
+    }
+
     wordPractice.pause();
     document.querySelectorAll('.tab-content:not(.word-panel)').forEach(section => {
       section.classList.remove('active');
