@@ -335,7 +335,6 @@ function initializeSentencePractice({ config, snapshot, speakChinese }, panelId,
 }
 
 function initializeSentenceAnalysis(config) {
-  const buttons = [...document.querySelectorAll('[data-practice-panel]')];
   const form = document.getElementById('analysis-form');
   if (!form) return;
   const input = document.getElementById('analysis-input');
@@ -345,14 +344,6 @@ function initializeSentenceAnalysis(config) {
   const result = document.getElementById('analysis-result');
   const panel = document.getElementById('practice-analysis');
   let busy = false, pending = null;
-  buttons.forEach(button => button.addEventListener('click', () => {
-    buttons.forEach(item => {
-      const active = item === button;
-      item.setAttribute('aria-pressed', String(active));
-      document.getElementById('practice-' + item.dataset.practicePanel).hidden = !active;
-    });
-    resizeAnalysisInput();
-  }));
   function resizeAnalysisInput() {
     if (!input.getClientRects().length) return;
     input.style.height = 'auto';
@@ -508,14 +499,24 @@ function initializeSentenceAnalysis(config) {
       submit.textContent = pending ? 'Продолжить ожидание' : 'Проанализировать';
     }
   });
+
+  return resizeAnalysisInput;
 }
 
-// Подгонка названий переключателей: до двух строк.
-function initializeSentenceMenu() {
-  const menu = document.querySelector('#tab9 .ai-practice-switch');
+function initializeSentenceMenu(resizeAnalysisInput) {
+  const menu = document.getElementById('sentences-menu');
   if (!menu) return;
 
   const labels = [...menu.querySelectorAll('button')].map(button => {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    button.addEventListener('click', () => {
+      menu.hidden = true;
+      panel.hidden = false;
+      panel.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      resizeAnalysisInput?.();
+    });
+
     const label = document.createElement('span');
     label.className = 'ai-practice-label';
     label.textContent = button.textContent.trim();
@@ -523,6 +524,7 @@ function initializeSentenceMenu() {
     return label;
   });
 
+  // Подгонка названий переключателей: до двух строк.
   function fitLabels() {
     if (!menu.getClientRects().length) return;
 
@@ -580,8 +582,8 @@ function initializeSentenceMenu() {
 function initializeSentences({ config, snapshot, speakChinese }) {
   initializeSentencePractice({ config, snapshot, speakChinese }, 'practice-testing');
   initializeSentencePractice({ config, snapshot, speakChinese }, 'practice-zh-to-ru', 'zh-to-ru');
-  initializeSentenceAnalysis(config);
-  initializeSentenceMenu();
+  const resizeAnalysisInput = initializeSentenceAnalysis(config);
+  initializeSentenceMenu(resizeAnalysisInput);
 }
 
 export { initializeSentences };
