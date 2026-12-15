@@ -76,9 +76,9 @@ function initializeNavigation(wordPractice) {
   const backToSectionsButton = document.getElementById('back-to-sections');
   const dictionaryMain = document.getElementById('dictionary-main');
   const dictionaryPanels = document.querySelectorAll('#tab6 > .dictionary-panel');
+  const wordsMenu = document.getElementById('words-menu');
   const sentencesMenu = document.getElementById('sentences-menu');
   let lastSectionButton = null;
-  let activeWordPanel;
 
   function showDictionaryPanel(visiblePanel) {
     dictionaryPanels.forEach(panel => { panel.hidden = panel !== visiblePanel; });
@@ -100,12 +100,19 @@ function initializeNavigation(wordPractice) {
   });
 
   backToSectionsButton.addEventListener('click', () => {
-    const sentencePanel = sentencesMenu?.hidden
-      && document.querySelector('#tab9.active .sentences-wrap > section:not([hidden])');
-    if (sentencePanel) {
-      sentencePanel.hidden = true;
-      sentencesMenu.hidden = false;
-      sentencesMenu.querySelector(`[aria-controls="${sentencePanel.id}"]`).focus({ preventScroll: true });
+    const wordPanel = wordsMenu?.hidden
+      && document.querySelector('#tab-words.active .word-panel:not([hidden])');
+    const activePanel = wordPanel || (sentencesMenu?.hidden
+      && document.querySelector('#tab9.active .sentences-wrap > section:not([hidden])'));
+    if (activePanel) {
+      const menu = wordPanel ? wordsMenu : sentencesMenu;
+      if (wordPanel) {
+        wordPractice.pause();
+        wordPanel.classList.remove('active');
+      }
+      activePanel.hidden = true;
+      menu.hidden = false;
+      menu.querySelector(`[aria-controls="${activePanel.id}"]`).focus({ preventScroll: true });
       window.scrollTo(0, 0);
       return;
     }
@@ -140,7 +147,6 @@ function initializeNavigation(wordPractice) {
         section.classList.toggle('active', section.id === sectionId);
       });
 
-      if (sectionId === 'tab-words') wordPractice.resume(activeWordPanel);
       if (sectionId === 'tab6') showDictionaryPanel(dictionaryMain);
       lastSectionButton = tab;
       home.hidden = true;
@@ -151,24 +157,26 @@ function initializeNavigation(wordPractice) {
     });
   });
 
-  // Подразделы слов сохраняют выбранный режим и независимый прогресс.
-  const wordPanelButtons = [...document.querySelectorAll('[data-word-panel]')];
-  wordPanelButtons.forEach(button => {
+  const wordPanels = document.querySelectorAll('#tab-words .word-panel');
+  wordsMenu?.querySelectorAll('[data-word-panel]').forEach(button => {
     button.addEventListener('click', () => {
       const panelId = button.dataset.wordPanel;
-      if (panelId !== activeWordPanel) wordPractice.pause();
-      activeWordPanel = panelId;
-      wordPanelButtons.forEach(item => {
-        const selected = item === button;
-        const panel = document.getElementById(item.dataset.wordPanel);
-        item.setAttribute('aria-pressed', String(selected));
-        panel.hidden = !selected;
-        panel.classList.toggle('active', selected);
+      const panel = document.getElementById(panelId);
+      if (panel.hidden) wordPractice.pause();
+
+      wordsMenu.hidden = true;
+      wordPanels.forEach(item => {
+        const selected = item === panel;
+        item.hidden = !selected;
+        item.classList.toggle('active', selected);
       });
       if (!initializedSections.has(panelId)) {
         wordPractice.showStart(panelId === 'tab2' ? '2' : '');
         initializedSections.add(panelId);
       }
+
+      panel.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
       wordPractice.resume(panelId);
     });
   });

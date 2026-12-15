@@ -83,15 +83,15 @@
 <!-- Слова: два режима перевода с независимыми раундами. -->
 <div class="tab-content" id="tab-words">
   <div class="sentences-wrap">
-    <div class="ai-practice-switch" role="group" aria-label="Режим тренировки слов">
-      <button type="button" class="test-btn" data-word-panel="tab1"
-              aria-controls="tab1" aria-pressed="false">字 - АБВ</button>
-      <button type="button" class="test-btn" data-word-panel="tab2"
-              aria-controls="tab2" aria-pressed="false">АБВ - 字</button>
+    <div id="words-menu" class="ai-practice-switch" role="group" aria-label="Режим тренировки слов">
+      <button type="button" class="test-btn" id="words-to-russian-button" data-word-panel="tab1"
+              aria-controls="tab1">字 - АБВ</button>
+      <button type="button" class="test-btn" id="words-to-chinese-button" data-word-panel="tab2"
+              aria-controls="tab2">АБВ - 字</button>
     </div>
 
 <!-- TAB 1: 字 - АБВ -->
-<div class="tab-content word-panel" id="tab1" hidden>
+<section class="tab-content word-panel" id="tab1" aria-labelledby="words-to-russian-button" tabindex="-1" hidden>
   <p class="subtitle">Переведите иероглифы на русский</p>
   <div id="quiz-start" style="text-align: center;">
     <div class="test-settings">
@@ -123,10 +123,10 @@
       <button type="button" id="new-btn" class="test-restart-during">Начать сначала</button>
     </div>
   </div>
-</div>
+</section>
 
 <!-- TAB 2: АБВ - 字 -->
-<div class="tab-content word-panel" id="tab2" hidden>
+<section class="tab-content word-panel" id="tab2" aria-labelledby="words-to-chinese-button" tabindex="-1" hidden>
   <p class="subtitle">Переведите русские слова на китайский</p>
   <div id="quiz-start2" style="text-align: center;">
     <div class="test-settings">
@@ -158,7 +158,7 @@
       <button type="button" id="new-btn2" class="test-restart-during">Начать сначала</button>
     </div>
   </div>
-</div>
+</section>
 
   </div>
 </div>
