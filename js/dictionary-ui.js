@@ -1,41 +1,39 @@
 import { cleanWordField, isExactWordMatch, makeElement, normalize, normalizePinyin, normalizeWordField, normalizeWordPinyin, uniqueDictionaryWords, validDictionaryWord } from './utils.js';
 import { makeSpeakButton } from './speech.js';
 
+function translationIncludesNumber(translation, number) {
+  let depth = 0;
+  for (const [token] of translation.matchAll(/\d+|[()（）]/g)) {
+    if (token === '(' || token === '（') {
+      depth++;
+    } else if (token === ')' || token === '）') {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0 && token === number) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function initializeDictionaryUI({ store, requestSheets, sendWordToSheets, fetchWordOptions, openHskBinding }) {
   const dictionary = store.words;
 
   function searchDictionary(query) {
-    const q = query.trim().toLowerCase();
-    if (!q) return dictionary;
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) return dictionary;
 
+    const isNumeric = /^\d+$/.test(trimmedQuery);
+    const q = trimmedQuery.toLowerCase();
     const results = [];
     const seen = new Set();
 
     dictionary.forEach(item => {
-      let match = false;
-
-      // Search by Chinese character
-      if (item.char && item.char.includes(query.trim())) {
-        match = true;
-      }
-
-      // Search by pinyin (with and without tones)
-      if (item.pinyin) {
-        const pinyinNorm = normalizePinyin(item.pinyin);
-        const qNorm = normalizePinyin(q);
-        if (pinyinNorm.includes(qNorm) || item.pinyin.toLowerCase().includes(q)) {
-          match = true;
-        }
-      }
-
-      // Search by Russian translation
-      if (item.translation) {
-        const transNorm = normalize(item.translation);
-        const qTransNorm = normalize(q);
-        if (transNorm.includes(qTransNorm)) {
-          match = true;
-        }
-      }
+      const match = isNumeric
+        ? item.translation && translationIncludesNumber(item.translation, trimmedQuery)
+        : (item.char && item.char.includes(trimmedQuery)) ||
+          (item.pinyin && (normalizePinyin(item.pinyin).includes(normalizePinyin(q)) ||
+            item.pinyin.toLowerCase().includes(q))) ||
+          (item.translation && normalize(item.translation).includes(normalize(q)));
 
       if (match) {
         const key = item.char + '|' + item.pinyin + '|' + item.translation;
