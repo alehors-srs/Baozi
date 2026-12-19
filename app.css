@@ -778,7 +778,7 @@ body:has(#tab6.active, #tab8.active) .section-navigation {
   outline: 3px solid #3498db;
   outline-offset: 3px;
 }
-#words-menu[hidden], #tab-words .word-panel[hidden] { display: none; }
+#test-menu[hidden], #words-menu[hidden], #tab-words .word-panel[hidden] { display: none; }
 #tab9 [hidden] { display: none; }
 @media (hover: none) and (pointer: coarse) {
   #tab9 .sentences-wrap > section[tabindex="-1"]:focus {

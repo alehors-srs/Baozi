@@ -56,6 +56,7 @@ function initializeNavigation(wordPractice) {
   const backToSectionsButton = document.getElementById('back-to-sections');
   const dictionaryMain = document.getElementById('dictionary-main');
   const dictionaryPanels = document.querySelectorAll('#tab6 > .dictionary-panel');
+  const testMenu = document.getElementById('test-menu');
   const wordsMenu = document.getElementById('words-menu');
   const sentencesMenu = document.getElementById('sentences-menu');
   let lastSectionButton = null;
@@ -82,10 +83,13 @@ function initializeNavigation(wordPractice) {
   backToSectionsButton.addEventListener('click', () => {
     const wordPanel = wordsMenu?.hidden
       && document.querySelector('#tab-words.active .word-panel:not([hidden])');
-    const activePanel = wordPanel || (sentencesMenu?.hidden
+    const testPanel = testMenu?.hidden
+      && document.querySelector('#tab7.active > section:not([hidden])');
+    const activePanel = wordPanel || testPanel || (sentencesMenu?.hidden
       && document.querySelector('#tab9.active .sentences-wrap > section:not([hidden])'));
     if (activePanel) {
-      const menu = wordPanel ? wordsMenu : sentencesMenu;
+      const menu = wordPanel ? wordsMenu : testPanel ? testMenu : sentencesMenu;
+      if (testPanel) testPanel.dispatchEvent(new Event('pause'));
       if (wordPanel) {
         wordPractice.pause();
         wordPanel.classList.remove('active');
