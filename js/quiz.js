@@ -1,7 +1,72 @@
-import { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } from './utils.js';
+import { ANSWER_FEEDBACK_DELAY_MS, makeElement, normalizeWordField, shuffle } from './utils.js';
 import { makeSpeakButton, speakChineseWithCallback, stopSpeech } from './speech.js';
+import { normalizeHskPinyin } from './hsk-stats.js';
+
+function createPinyinQuestions(dictionary, pool, count) {
+  const readings = new Map();
+  const bySpelling = new Map();
+  for (const { char, pinyin } of dictionary) {
+    const key = normalizeHskPinyin(pinyin);
+    if (!key) continue;
+    const spelling = normalizeWordField(char);
+    if (!bySpelling.has(spelling)) bySpelling.set(spelling, new Set());
+    bySpelling.get(spelling).add(key);
+    // Count vowel groups in joined pinyin, including unmarked neutral syllables.
+    const vowels = key.normalize('NFD').replace(/\p{M}/gu, '').match(/[aeiou]+/g);
+    readings.set(key, { pinyin, syllables: vowels?.length || 1 });
+  }
+
+  const questions = [];
+  for (const item of shuffle(pool)) {
+    const correct = item.pinyin;
+    const reading = readings.get(normalizeHskPinyin(correct));
+    if (!reading) continue;
+    const excluded = bySpelling.get(normalizeWordField(item.char));
+    if (readings.size - excluded.size < 3) continue;
+    const same = [];
+    const other = [];
+    for (const [key, candidate] of readings) {
+      if (excluded.has(key)) continue;
+      const group = candidate.syllables === reading.syllables ? same : other;
+      group.push(candidate.pinyin);
+    }
+    const distractors = shuffle(same).slice(0, 3);
+    if (distractors.length < 3) distractors.push(...shuffle(other).slice(0, 3 - distractors.length));
+    questions.push({
+      char: item.char, pinyin: correct, translation: item.translation, correct,
+      options: shuffle([correct, ...distractors]), userAnswer: null, isCorrect: false
+    });
+    if (questions.length === count) break;
+  }
+  return questions;
+}
 
 function initializeQuiz(dictionary) {
+  const menu = document.getElementById('test-menu');
+  const translation = document.getElementById('translation-test');
+  const pinyin = translation.cloneNode(true);
+  pinyin.id = 'pinyin-test';
+  pinyin.querySelector('h2').textContent = 'Тест на пиньинь';
+  pinyin.setAttribute('aria-labelledby', 'pinyin-test-title');
+  for (const control of pinyin.querySelectorAll('[id]')) control.id = 'pinyin-' + control.id;
+  for (const label of pinyin.querySelectorAll('label')) label.htmlFor = 'pinyin-' + label.htmlFor;
+  translation.after(pinyin);
+
+  for (const panel of [translation, pinyin]) {
+    const round = initializeTestRound(dictionary, panel === pinyin);
+    panel.addEventListener('pause', round.pause);
+    menu.querySelector(`[aria-controls="${panel.id}"]`).addEventListener('click', () => {
+      menu.hidden = true;
+      panel.hidden = false;
+      round.resume();
+      panel.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+  }
+}
+
+function initializeTestRound(dictionary, isPinyin) {
+  const element = id => document.getElementById(isPinyin ? 'pinyin-' + id : id);
   let testQuestions = [];
   let testCurrentIdx = 0;
   let testScore = 0;
@@ -35,8 +100,8 @@ function initializeQuiz(dictionary) {
     pool = ['all', '25', '50', '100'].includes(pool) ? pool : 'all';
     if (count > 25 && pool === '25') pool = 'all';
     for (const suffix of ['', '2']) {
-      document.getElementById('test-count' + suffix).value = String(count);
-      const poolSelect = document.getElementById('test-pool' + suffix);
+      element('test-count' + suffix).value = String(count);
+      const poolSelect = element('test-pool' + suffix);
       poolSelect.querySelector('option[value="25"]').disabled = count > 25;
       poolSelect.value = pool;
     }
@@ -46,31 +111,37 @@ function initializeQuiz(dictionary) {
   function startTest(settingsSuffix = '') {
     cancelTestPending();
     const settings = syncTestSettings(
-      document.getElementById('test-count' + settingsSuffix).value,
-      document.getElementById('test-pool' + settingsSuffix).value
+      element('test-count' + settingsSuffix).value,
+      element('test-pool' + settingsSuffix).value
     );
     testCount = settings.count;
     testPool = settings.pool;
     const pool = testPool === 'all' ? dictionary : dictionary.slice(-Number(testPool));
-    if (pool.length === 0) {
+    if (isPinyin) {
+      testQuestions = createPinyinQuestions(dictionary, pool, testCount);
+    } else {
+      testQuestions = shuffle(pool).slice(0, Math.min(testCount, pool.length)).map(item => {
+        const distractors = shuffle(dictionary.filter(d => d.translation !== item.translation)).slice(0, 3);
+        const options = shuffle([item, ...distractors]).map(d => d.translation);
+        return { char: item.char, pinyin: item.pinyin || '—', correct: item.translation, options: options, userAnswer: null, isCorrect: false };
+      });
+    }
+    if (!testQuestions.length) {
       restartTest();
-      document.getElementById('test-start-status').textContent = 'В словаре пока нет слов для теста.';
+      element('test-start-status').textContent = pool.length
+        ? 'Недостаточно разных чтений для четырёх вариантов. Выберите весь словарь или добавьте слова.'
+        : 'В словаре пока нет слов для теста.';
       return;
     }
-    testQuestions = shuffle(pool).slice(0, Math.min(testCount, pool.length)).map(item => {
-      const distractors = shuffle(dictionary.filter(d => d.translation !== item.translation)).slice(0, 3);
-      const options = shuffle([item, ...distractors]).map(d => d.translation);
-      return { char: item.char, pinyin: item.pinyin || '—', correct: item.translation, options: options, userAnswer: null, isCorrect: false };
-    });
     testCurrentIdx = 0;
     testScore = 0;
     testMainQuestions = [];
     testIsReinforcement = false;
-    document.getElementById('test-start-status').textContent = '';
-    document.getElementById('test-results-list').innerHTML = '';
-    document.getElementById('test-start').style.display = 'none';
-    document.getElementById('test-result').style.display = 'none';
-    document.getElementById('test-quiz').style.display = 'block';
+    element('test-start-status').textContent = '';
+    element('test-results-list').innerHTML = '';
+    element('test-start').style.display = 'none';
+    element('test-result').style.display = 'none';
+    element('test-quiz').style.display = 'block';
     renderTestQuestion(false);
   }
 
@@ -81,15 +152,15 @@ function initializeQuiz(dictionary) {
     testCurrentIdx = 0;
     testScore = 0;
     testIsReinforcement = false;
-    document.getElementById('test-quiz').style.display = 'none';
-    document.getElementById('test-result').style.display = 'none';
-    document.getElementById('test-start').style.display = 'block';
-    document.getElementById('test-start-status').textContent = '';
-    document.getElementById('test-results-list').innerHTML = '';
+    element('test-quiz').style.display = 'none';
+    element('test-result').style.display = 'none';
+    element('test-start').style.display = 'block';
+    element('test-start-status').textContent = '';
+    element('test-results-list').innerHTML = '';
   }
 
   function updateTestPrevButton() {
-    const prevBtn = document.getElementById('test-prev-btn');
+    const prevBtn = element('test-prev-btn');
     if (prevBtn) {
       prevBtn.disabled = testCurrentIdx <= 0;
     }
@@ -98,12 +169,12 @@ function initializeQuiz(dictionary) {
   function renderTestQuestion(isReview) {
     cancelTestPending();
     const q = testQuestions[testCurrentIdx];
-    const container = document.getElementById('test-card-container');
+    const container = element('test-card-container');
     container.innerHTML = '';
-    document.querySelector('#test-navigation .test-next-btn')?.remove();
+    element('test-navigation').querySelector('.test-next-btn')?.remove();
 
-    const fill = document.getElementById('test-progress-fill');
-    const text = document.getElementById('test-progress-text');
+    const fill = element('test-progress-fill');
+    const text = element('test-progress-text');
     fill.style.width = ((testCurrentIdx) / testQuestions.length * 100) + '%';
     text.textContent = (testIsReinforcement ? 'Закрепление: вопрос ' : 'Вопрос ') +
       (testCurrentIdx + 1) + ' из ' + testQuestions.length;
@@ -168,7 +239,7 @@ function initializeQuiz(dictionary) {
           showTestResult();
         }
       });
-      document.getElementById('test-navigation').appendChild(nextBtn);
+      element('test-navigation').appendChild(nextBtn);
     }
 
     container.appendChild(card);
@@ -243,11 +314,11 @@ function initializeQuiz(dictionary) {
       renderTestQuestion(false);
       return;
     }
-    document.getElementById('test-quiz').style.display = 'none';
-    const resultDiv = document.getElementById('test-result');
-    const scoreDiv = document.getElementById('test-score');
-    const msgDiv = document.getElementById('test-msg');
-    const listDiv = document.getElementById('test-results-list');
+    element('test-quiz').style.display = 'none';
+    const resultDiv = element('test-result');
+    const scoreDiv = element('test-score');
+    const msgDiv = element('test-msg');
+    const listDiv = element('test-results-list');
     const total = testMainQuestions.length;
 
     scoreDiv.textContent = 'Основной тест: ' + testScore + ' / ' + total;
@@ -269,7 +340,7 @@ function initializeQuiz(dictionary) {
       row.append(
         makeElement('div', 'result-mark', q.isCorrect ? '✓' : '✗'),
         charPinyin,
-        makeElement('div', 'result-translation', q.correct)
+        makeElement('div', 'result-translation', q.translation ?? q.correct)
       );
       listDiv.appendChild(row);
     });
@@ -281,22 +352,22 @@ function initializeQuiz(dictionary) {
 
   for (const suffix of ['', '2']) {
     for (const field of ['test-count', 'test-pool']) {
-      document.getElementById(field + suffix).addEventListener('change', () => {
+      element(field + suffix).addEventListener('change', () => {
         syncTestSettings(
-          document.getElementById('test-count' + suffix).value,
-          document.getElementById('test-pool' + suffix).value
+          element('test-count' + suffix).value,
+          element('test-pool' + suffix).value
         );
       });
     }
   }
   syncTestSettings(testCount, testPool);
 
-  document.getElementById('test-start-btn').addEventListener('click', () => startTest());
-  document.getElementById('test-restart-btn').addEventListener('click', () => startTest('2'));
-  document.getElementById('test-restart-during-btn').addEventListener('click', restartTest);
+  element('test-start-btn').addEventListener('click', () => startTest());
+  element('test-restart-btn').addEventListener('click', () => startTest('2'));
+  element('test-restart-during-btn').addEventListener('click', restartTest);
 
   // Sound toggle button
-  document.getElementById('test-sound-toggle').addEventListener('click', function() {
+  element('test-sound-toggle').addEventListener('click', function() {
     testSoundEnabled = !testSoundEnabled;
     this.textContent = testSoundEnabled ? '🔊' : '🔇';
     this.setAttribute('aria-pressed', String(testSoundEnabled));
@@ -311,13 +382,21 @@ function initializeQuiz(dictionary) {
   });
 
   // Previous card button
-  document.getElementById('test-prev-btn').addEventListener('click', function() {
+  element('test-prev-btn').addEventListener('click', function() {
     if (testCurrentIdx > 0) {
       cancelTestPending();
       testCurrentIdx--;
       renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
     }
   });
+
+  return {
+    pause: cancelTestPending,
+    resume() {
+      // A paused feedback timer must leave a way to advance.
+      if (element('test-quiz').style.display === 'block') renderTestQuestion(false);
+    }
+  };
 }
 
-export { initializeQuiz };
+export { createPinyinQuestions, initializeQuiz };

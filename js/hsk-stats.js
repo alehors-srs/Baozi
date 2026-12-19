@@ -413,4 +413,4 @@ function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, 
   };
 }
 
-export { createHskCounter, initializeHskStats };
+export { normalizeHskPinyin, createHskCounter, initializeHskStats };

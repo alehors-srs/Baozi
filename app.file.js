@@ -76,6 +76,7 @@ function initializeNavigation(wordPractice) {
   const backToSectionsButton = document.getElementById('back-to-sections');
   const dictionaryMain = document.getElementById('dictionary-main');
   const dictionaryPanels = document.querySelectorAll('#tab6 > .dictionary-panel');
+  const testMenu = document.getElementById('test-menu');
   const wordsMenu = document.getElementById('words-menu');
   const sentencesMenu = document.getElementById('sentences-menu');
   let lastSectionButton = null;
@@ -102,10 +103,13 @@ function initializeNavigation(wordPractice) {
   backToSectionsButton.addEventListener('click', () => {
     const wordPanel = wordsMenu?.hidden
       && document.querySelector('#tab-words.active .word-panel:not([hidden])');
-    const activePanel = wordPanel || (sentencesMenu?.hidden
+    const testPanel = testMenu?.hidden
+      && document.querySelector('#tab7.active > section:not([hidden])');
+    const activePanel = wordPanel || testPanel || (sentencesMenu?.hidden
       && document.querySelector('#tab9.active .sentences-wrap > section:not([hidden])'));
     if (activePanel) {
-      const menu = wordPanel ? wordsMenu : sentencesMenu;
+      const menu = wordPanel ? wordsMenu : testPanel ? testMenu : sentencesMenu;
+      if (testPanel) testPanel.dispatchEvent(new Event('pause'));
       if (wordPanel) {
         wordPractice.pause();
         wordPanel.classList.remove('active');
@@ -747,11 +751,495 @@ function initializeWordPractice(dictionary) {
     return { initializeWordPractice };
   })();
 
+  modules["js/hsk-stats.js"] = (() => {
+    const { makeElement, normalizeWordField, normalizeWordPinyin } = modules["js/utils.js"];
+
+const LEVELS = [1, 2, 3, 4, 5, 6];
+const TONE_MARKS = ['', '\u0304', '\u0301', '\u030C', '\u0300'];
+const PERCENT = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 });
+
+function outsideLabel(count) {
+  return 'Вне словаря HSK — ' + count;
+}
+
+function markTone(syllable, tone) {
+  const mark = TONE_MARKS[tone];
+  if (!mark) return syllable;
+  const vowel = /a/u.exec(syllable) || /[eê]/u.exec(syllable) || /o(?=u)/u.exec(syllable) ||
+    /[aeiouü](?!.*[aeiouü])/u.exec(syllable) || /[mn](?!.*[mn])/u.exec(syllable);
+  if (!vowel) return syllable + tone;
+  const afterVowel = vowel.index + 1;
+  return syllable.slice(0, afterVowel) + mark + syllable.slice(afterVowel);
+}
+
+function normalizeHskPinyin(value) {
+  return normalizeWordPinyin(value)
+    .replace(/u:|v/gu, 'ü')
+    .replace(/([a-züê]+)([0-5])/gu, (_, syllable, tone) => markTone(syllable, tone) + ' ')
+    .normalize('NFD')
+    // After j, q, x and y, standard pinyin writes ü as u.
+    .replace(/([jqxy])u\u0308/gu, '$1u')
+    // Preserve syllable boundaries before a, e and o (e.g. pi'ao and piao).
+    .replace(/[\s'’‘ʼ·-]+([aeo])?/gu, (_, vowel, index) => vowel ? (index ? "'" : '') + vowel : '')
+    .normalize('NFC');
+}
+
+function createHskCounter(reference) {
+  const totals = new Map(LEVELS.map(level => [level, 0]));
+  const byPair = new Map();
+  const readingsBySpelling = new Map();
+  const ids = new Set();
+  for (const entry of reference) {
+    const { id, level, char, pinyin, variants = [] } = entry;
+    if (!id || ids.has(id) || !totals.has(level)) throw new Error('Некорректная позиция HSK');
+    ids.add(id);
+    totals.set(level, totals.get(level) + 1);
+    for (const variant of [{ char, pinyin }, ...variants]) {
+      const spelling = normalizeWordField(variant.char ?? char);
+      const reading = normalizeHskPinyin(variant.pinyin ?? pinyin);
+      if (!spelling || !reading) throw new Error('В позиции HSK нет написания или чтения');
+      const key = JSON.stringify([spelling, reading]);
+      if (!readingsBySpelling.has(spelling)) readingsBySpelling.set(spelling, new Map());
+      const readings = readingsBySpelling.get(spelling);
+      if (!readings.has(reading)) readings.set(reading, variant.pinyin ?? pinyin);
+      if (!byPair.has(key)) byPair.set(key, new Map());
+      byPair.get(key).set(id, entry);
+    }
+  }
+  if ([...totals.values()].includes(0)) throw new Error('В справочнике отсутствует уровень HSK');
+
+  function match(word) {
+    const spelling = normalizeWordField(word.char);
+    const key = JSON.stringify([spelling, normalizeHskPinyin(word.pinyin)]);
+    const candidates = byPair.get(key);
+    return {
+      key,
+      entry: candidates?.size === 1 ? candidates.values().next().value : candidates?.get(word.hskEntryId),
+      candidates: [...(candidates?.values() ?? [])],
+      readings: [...(readingsBySpelling.get(spelling)?.values() ?? [])]
+    };
+  }
+
+  function count(words) {
+    const matchesByLevel = new Map(LEVELS.map(level => [level, new Map()]));
+    const outsideWords = new Map();
+    const review = [];
+    const reviewPairs = new Set();
+    for (const word of words) {
+      const { key, entry, candidates, readings } = match(word);
+      if (entry) {
+        const matches = matchesByLevel.get(entry.level);
+        if (!matches.has(entry.id)) matches.set(entry.id, []);
+        matches.get(entry.id).push(word);
+      } else if (readings.length) {
+        review.push({ word, candidates, readings });
+        reviewPairs.add(key);
+      } else {
+        if (!outsideWords.has(key)) outsideWords.set(key, []);
+        outsideWords.get(key).push(word);
+      }
+    }
+    const levels = LEVELS.map(level => ({
+      level,
+      learned: matchesByLevel.get(level).size,
+      total: totals.get(level)
+    }));
+    return {
+      total: levels.reduce((sum, { learned }) => sum + learned, outsideWords.size + reviewPairs.size),
+      levels,
+      matchesByLevel,
+      outside: outsideWords.size,
+      outsideWords,
+      needsReview: review.length,
+      review
+    };
+  }
+  return Object.assign(count, { match });
+}
+
+function makeLevelRow({ level, learned, total }, openLevel) {
+  const label = 'HSK ' + level;
+  const button = makeElement('button', 'hsk-level-button', label);
+  button.id = 'hsk-level-button-' + level;
+  button.type = 'button';
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => openLevel(level, button.id));
+  const progress = makeElement('progress', 'hsk-progress');
+  progress.max = total;
+  progress.value = learned;
+  progress.setAttribute('aria-label', label);
+  const row = makeElement('li', 'hsk-level');
+  row.append(
+    button,
+    progress,
+    makeElement('span', 'hsk-level-count', learned + ' из ' + total),
+    makeElement('span', 'hsk-level-percent', PERCENT.format(learned / total))
+  );
+  return row;
+}
+
+function makeWordHeading(word) {
+  const heading = makeElement('h3', 'hsk-word-title');
+  const char = makeElement('span', 'hsk-word-char', word.char);
+  char.lang = 'zh-Hans';
+  heading.append(char, makeElement('span', '', word.pinyin));
+  return heading;
+}
+
+function makeLevelCard(words, headingWords = words) {
+  const card = makeElement('article', 'hsk-word');
+  const forms = new Map();
+  for (const word of headingWords) forms.set(JSON.stringify([word.char, word.pinyin]), word);
+  for (const word of forms.values()) card.append(makeWordHeading(word));
+  const translations = new Set(words.map(word => word.translation).filter(Boolean));
+  for (const translation of translations) card.append(makeElement('div', '', translation));
+  return card;
+}
+
+function initializeHskLevelDialog() {
+  const dialog = document.getElementById('hsk-level-dialog');
+  const title = document.getElementById('hsk-level-dialog-title');
+  const list = document.getElementById('hsk-level-dialog-words');
+  let selectedLevel;
+  let openerId;
+  let stats;
+  let backdropPointerId = null;
+
+  function render() {
+    const outside = selectedLevel === null;
+    const matches = outside ? stats.outsideWords : stats.matchesByLevel.get(selectedLevel);
+    let emptyMessage;
+    if (outside) {
+      title.textContent = outsideLabel(stats.outside);
+      list.setAttribute('aria-label', 'Слова вне словаря HSK');
+      emptyMessage = 'В вашем словаре нет слов вне HSK';
+    } else {
+      const { learned, total } = stats.levels.find(({ level }) => level === selectedLevel);
+      title.textContent = `HSK ${selectedLevel} — ${learned} из ${total}`;
+      list.setAttribute('aria-label', 'Слова уровня HSK');
+      emptyMessage = 'В вашем словаре пока нет слов этого уровня';
+    }
+    list.replaceChildren(...(matches.size
+      ? Array.from(matches.values(), words => makeLevelCard(words, outside ? [words[0]] : words))
+      : [makeElement('p', '', emptyMessage)]));
+  }
+
+  function isBackdrop(event) {
+    if (event.target !== dialog) return false;
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right ||
+      event.clientY < top || event.clientY >= bottom;
+  }
+
+  dialog.addEventListener('pointerdown', event => {
+    if (event.isPrimary && event.button === 0) {
+      backdropPointerId = isBackdrop(event) ? event.pointerId : null;
+    }
+  });
+  dialog.addEventListener('pointerup', event => {
+    if (event.pointerId !== backdropPointerId) return;
+    backdropPointerId = null;
+    if (isBackdrop(event)) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) document.getElementById(openerId)?.focus();
+  });
+  return {
+    refresh(nextStats) {
+      stats = nextStats;
+      if (dialog.open) render();
+    },
+    open(level, buttonId) {
+      selectedLevel = level;
+      openerId = buttonId;
+      backdropPointerId = null;
+      render();
+      dialog.showModal();
+      list.scrollTop = 0;
+    }
+  };
+}
+
+async function loadHskReference(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Не удалось загрузить справочник HSK');
+  return response.json();
+}
+
+function initializeHskStats(words, embeddedReference, actions) {
+  const section = document.getElementById('hsk-stats');
+  const summary = document.getElementById('hsk-summary');
+  const levels = document.getElementById('hsk-levels');
+  const status = document.getElementById('hsk-status');
+  const outside = document.getElementById('hsk-outside');
+  const review = document.getElementById('hsk-review');
+  let count;
+  const chooser = actions && initializeHskChooser(review, actions, word => count?.match(word));
+  const levelDialog = initializeHskLevelDialog();
+  outside.addEventListener('click', () => levelDialog.open(null, outside.id));
+
+  function refresh() {
+    if (!count) return;
+    const stats = count(words);
+    levels.replaceChildren(...stats.levels.map(level => makeLevelRow(level, levelDialog.open)));
+    levelDialog.refresh(stats);
+    outside.textContent = outsideLabel(stats.outside);
+    review.textContent = 'Требуют уточнения — ' + stats.needsReview;
+    review.hidden = stats.needsReview === 0;
+    chooser?.refresh(stats.review);
+  }
+
+  Promise.resolve(embeddedReference ?? loadHskReference(section.dataset.reference))
+    .then(reference => {
+      count = createHskCounter(reference);
+      refresh();
+      status.hidden = true;
+      summary.hidden = false;
+    })
+    .catch(error => {
+      console.warn('Статистика HSK недоступна:', error);
+      status.textContent = 'Статистика HSK недоступна.';
+    });
+
+  return Object.assign(refresh, { openBinding: chooser?.openBinding });
+}
+
+function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, match) {
+  const dialog = document.getElementById('hsk-dialog');
+  const title = document.getElementById('hsk-dialog-title');
+  const list = document.getElementById('hsk-dialog-words');
+  const closeButton = dialog.querySelector('button');
+  const cards = new Map();
+  const failedCards = new Map();
+  let review = [];
+  let editing = null;
+  let saving = false;
+  let nextGroup = 0;
+
+  function wordKey(word) {
+    return JSON.stringify([word.char, word.pinyin, word.translation]);
+  }
+
+  function makeCard({ word, candidates, readings }) {
+    const card = makeElement('article', 'hsk-word');
+    card.append(makeWordHeading(word), makeElement('div', '', word.translation));
+    const shared = canEdit(word);
+    if (!candidates.length && readings.length) {
+      card.append(makeElement('p', '', 'Проверьте пиньинь. Чтения HSK — ' + readings.join(', ')));
+      if (shared) {
+        const edit = makeElement('button', 'add-confirm-btn', 'Редактировать слово');
+        edit.type = 'button';
+        edit.addEventListener('click', () => {
+          dialog.close();
+          editWord(word);
+        });
+        card.append(edit);
+      }
+    }
+
+    const form = makeElement('form', '');
+    const controls = makeElement('div', 'hsk-choice-actions');
+    const status = makeElement('div', 'add-status');
+    status.setAttribute('role', 'status');
+    if (candidates.length) {
+      const options = makeElement('fieldset', 'hsk-choice-list');
+      options.append(makeElement('legend', '', 'Позиция HSK'));
+      const group = 'hsk-entry-' + ++nextGroup;
+      for (const [index, entry] of candidates.entries()) {
+        const label = makeElement('label', 'hsk-choice');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = group;
+        radio.value = entry.id;
+        radio.checked = entry.id === word.hskEntryId;
+        radio.disabled = !shared;
+        const fallback = candidates.some(other => other !== entry && other.level === entry.level)
+          ? ' · позиция ' + (index + 1)
+          : '';
+        label.append(radio, makeElement('span', '', 'HSK ' + entry.level + (entry.hintRu ? ' · ' + entry.hintRu : fallback)));
+        options.append(label);
+      }
+      form.append(options);
+      if (shared) {
+        const save = makeElement('button', 'add-confirm-btn', 'Сохранить');
+        save.type = 'submit';
+        save.disabled = !word.hskEntryId || !candidates.some(entry => entry.id === word.hskEntryId);
+        form.addEventListener('change', () => { save.disabled = false; });
+        form.addEventListener('submit', event => {
+          event.preventDefault();
+          const selected = options.querySelector('input:checked');
+          if (selected) void submitBinding(word, selected.value, card, status);
+        });
+        controls.append(save);
+      }
+    }
+    if (shared && editing && word.hskEntryId) {
+      const reset = makeElement('button', 'add-cancel-btn', 'Сбросить привязку');
+      reset.type = 'button';
+      reset.addEventListener('click', () => { void submitBinding(word, '', card, status); });
+      controls.append(reset);
+    }
+    if (!shared) status.textContent = 'Для изменения добавьте запись в общий словарь.';
+    form.append(controls, status);
+    card.append(form);
+    return card;
+  }
+
+  function render() {
+    if (!dialog.open || saving) return;
+    const items = editing ? [editing] : review;
+    const remaining = new Set();
+    const visibleWords = new Set();
+    const next = items.map(item => {
+      const { word } = item;
+      const identity = wordKey(word);
+      visibleWords.add(identity);
+      if (failedCards.has(identity)) return failedCards.get(identity);
+      const key = JSON.stringify([identity, word.hskEntryId ?? '', canEdit(word)]);
+      remaining.add(key);
+      if (!cards.has(key)) cards.set(key, makeCard(item));
+      return cards.get(key);
+    });
+    for (const [identity, card] of failedCards) {
+      if (!visibleWords.has(identity)) next.push(card);
+    }
+    for (const key of cards.keys()) {
+      if (!remaining.has(key)) cards.delete(key);
+    }
+    if (!next.length) {
+      if (!list.firstChild || list.firstChild.tagName !== 'P') {
+        list.replaceChildren(makeElement('p', '', 'Все записи уточнены.'));
+      }
+    } else if (next.length !== list.children.length || next.some((card, index) => list.children[index] !== card)) {
+      list.replaceChildren(...next);
+    }
+  }
+
+  async function submitBinding(word, id, card, status) {
+    if (saving) return;
+    saving = true;
+    const controls = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
+    controls.forEach(control => { control.disabled = true; });
+    status.className = 'add-status loading';
+    status.textContent = 'Сохраняю в Google Sheets…';
+    let confirmed = false;
+    try {
+      await saveBinding(word, id);
+      failedCards.delete(wordKey(word));
+      confirmed = true;
+    } catch (error) {
+      failedCards.set(wordKey(word), card);
+      status.className = 'add-status error';
+      status.textContent = error.message || 'Не удалось сохранить привязку. Повторите попытку.';
+    } finally {
+      saving = false;
+      controls.forEach(control => { control.disabled = false; });
+      if (confirmed && editing) dialog.close();
+      if (confirmed) {
+        render();
+        if (!card.isConnected && dialog.open) closeButton.focus();
+      }
+    }
+  }
+
+  function open(item) {
+    if (dialog.open) return;
+    editing = item;
+    cards.clear();
+    failedCards.clear();
+    list.replaceChildren();
+    title.textContent = item ? 'Изменить привязку HSK' : 'Требуют уточнения';
+    dialog.showModal();
+    render();
+  }
+
+  reviewButton.addEventListener('click', () => open(null));
+  dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  return {
+    refresh(items) {
+      review = items;
+      render();
+    },
+    openBinding(word) {
+      const candidates = match(word);
+      if (candidates) open({ word, ...candidates });
+    }
+  };
+}
+
+    return { normalizeHskPinyin, createHskCounter, initializeHskStats };
+  })();
+
   modules["js/quiz.js"] = (() => {
-    const { ANSWER_FEEDBACK_DELAY_MS, makeElement, shuffle } = modules["js/utils.js"];
+    const { ANSWER_FEEDBACK_DELAY_MS, makeElement, normalizeWordField, shuffle } = modules["js/utils.js"];
     const { makeSpeakButton, speakChineseWithCallback, stopSpeech } = modules["js/speech.js"];
+    const { normalizeHskPinyin } = modules["js/hsk-stats.js"];
+
+function createPinyinQuestions(dictionary, pool, count) {
+  const readings = new Map();
+  const bySpelling = new Map();
+  for (const { char, pinyin } of dictionary) {
+    const key = normalizeHskPinyin(pinyin);
+    if (!key) continue;
+    const spelling = normalizeWordField(char);
+    if (!bySpelling.has(spelling)) bySpelling.set(spelling, new Set());
+    bySpelling.get(spelling).add(key);
+    // Count vowel groups in joined pinyin, including unmarked neutral syllables.
+    const vowels = key.normalize('NFD').replace(/\p{M}/gu, '').match(/[aeiou]+/g);
+    readings.set(key, { pinyin, syllables: vowels?.length || 1 });
+  }
+
+  const questions = [];
+  for (const item of shuffle(pool)) {
+    const correct = item.pinyin;
+    const reading = readings.get(normalizeHskPinyin(correct));
+    if (!reading) continue;
+    const excluded = bySpelling.get(normalizeWordField(item.char));
+    if (readings.size - excluded.size < 3) continue;
+    const same = [];
+    const other = [];
+    for (const [key, candidate] of readings) {
+      if (excluded.has(key)) continue;
+      const group = candidate.syllables === reading.syllables ? same : other;
+      group.push(candidate.pinyin);
+    }
+    const distractors = shuffle(same).slice(0, 3);
+    if (distractors.length < 3) distractors.push(...shuffle(other).slice(0, 3 - distractors.length));
+    questions.push({
+      char: item.char, pinyin: correct, translation: item.translation, correct,
+      options: shuffle([correct, ...distractors]), userAnswer: null, isCorrect: false
+    });
+    if (questions.length === count) break;
+  }
+  return questions;
+}
 
 function initializeQuiz(dictionary) {
+  const menu = document.getElementById('test-menu');
+  const translation = document.getElementById('translation-test');
+  const pinyin = translation.cloneNode(true);
+  pinyin.id = 'pinyin-test';
+  pinyin.querySelector('h2').textContent = 'Тест на пиньинь';
+  pinyin.setAttribute('aria-labelledby', 'pinyin-test-title');
+  for (const control of pinyin.querySelectorAll('[id]')) control.id = 'pinyin-' + control.id;
+  for (const label of pinyin.querySelectorAll('label')) label.htmlFor = 'pinyin-' + label.htmlFor;
+  translation.after(pinyin);
+
+  for (const panel of [translation, pinyin]) {
+    const round = initializeTestRound(dictionary, panel === pinyin);
+    panel.addEventListener('pause', round.pause);
+    menu.querySelector(`[aria-controls="${panel.id}"]`).addEventListener('click', () => {
+      menu.hidden = true;
+      panel.hidden = false;
+      round.resume();
+      panel.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+  }
+}
+
+function initializeTestRound(dictionary, isPinyin) {
+  const element = id => document.getElementById(isPinyin ? 'pinyin-' + id : id);
   let testQuestions = [];
   let testCurrentIdx = 0;
   let testScore = 0;
@@ -785,8 +1273,8 @@ function initializeQuiz(dictionary) {
     pool = ['all', '25', '50', '100'].includes(pool) ? pool : 'all';
     if (count > 25 && pool === '25') pool = 'all';
     for (const suffix of ['', '2']) {
-      document.getElementById('test-count' + suffix).value = String(count);
-      const poolSelect = document.getElementById('test-pool' + suffix);
+      element('test-count' + suffix).value = String(count);
+      const poolSelect = element('test-pool' + suffix);
       poolSelect.querySelector('option[value="25"]').disabled = count > 25;
       poolSelect.value = pool;
     }
@@ -796,31 +1284,37 @@ function initializeQuiz(dictionary) {
   function startTest(settingsSuffix = '') {
     cancelTestPending();
     const settings = syncTestSettings(
-      document.getElementById('test-count' + settingsSuffix).value,
-      document.getElementById('test-pool' + settingsSuffix).value
+      element('test-count' + settingsSuffix).value,
+      element('test-pool' + settingsSuffix).value
     );
     testCount = settings.count;
     testPool = settings.pool;
     const pool = testPool === 'all' ? dictionary : dictionary.slice(-Number(testPool));
-    if (pool.length === 0) {
+    if (isPinyin) {
+      testQuestions = createPinyinQuestions(dictionary, pool, testCount);
+    } else {
+      testQuestions = shuffle(pool).slice(0, Math.min(testCount, pool.length)).map(item => {
+        const distractors = shuffle(dictionary.filter(d => d.translation !== item.translation)).slice(0, 3);
+        const options = shuffle([item, ...distractors]).map(d => d.translation);
+        return { char: item.char, pinyin: item.pinyin || '—', correct: item.translation, options: options, userAnswer: null, isCorrect: false };
+      });
+    }
+    if (!testQuestions.length) {
       restartTest();
-      document.getElementById('test-start-status').textContent = 'В словаре пока нет слов для теста.';
+      element('test-start-status').textContent = pool.length
+        ? 'Недостаточно разных чтений для четырёх вариантов. Выберите весь словарь или добавьте слова.'
+        : 'В словаре пока нет слов для теста.';
       return;
     }
-    testQuestions = shuffle(pool).slice(0, Math.min(testCount, pool.length)).map(item => {
-      const distractors = shuffle(dictionary.filter(d => d.translation !== item.translation)).slice(0, 3);
-      const options = shuffle([item, ...distractors]).map(d => d.translation);
-      return { char: item.char, pinyin: item.pinyin || '—', correct: item.translation, options: options, userAnswer: null, isCorrect: false };
-    });
     testCurrentIdx = 0;
     testScore = 0;
     testMainQuestions = [];
     testIsReinforcement = false;
-    document.getElementById('test-start-status').textContent = '';
-    document.getElementById('test-results-list').innerHTML = '';
-    document.getElementById('test-start').style.display = 'none';
-    document.getElementById('test-result').style.display = 'none';
-    document.getElementById('test-quiz').style.display = 'block';
+    element('test-start-status').textContent = '';
+    element('test-results-list').innerHTML = '';
+    element('test-start').style.display = 'none';
+    element('test-result').style.display = 'none';
+    element('test-quiz').style.display = 'block';
     renderTestQuestion(false);
   }
 
@@ -831,15 +1325,15 @@ function initializeQuiz(dictionary) {
     testCurrentIdx = 0;
     testScore = 0;
     testIsReinforcement = false;
-    document.getElementById('test-quiz').style.display = 'none';
-    document.getElementById('test-result').style.display = 'none';
-    document.getElementById('test-start').style.display = 'block';
-    document.getElementById('test-start-status').textContent = '';
-    document.getElementById('test-results-list').innerHTML = '';
+    element('test-quiz').style.display = 'none';
+    element('test-result').style.display = 'none';
+    element('test-start').style.display = 'block';
+    element('test-start-status').textContent = '';
+    element('test-results-list').innerHTML = '';
   }
 
   function updateTestPrevButton() {
-    const prevBtn = document.getElementById('test-prev-btn');
+    const prevBtn = element('test-prev-btn');
     if (prevBtn) {
       prevBtn.disabled = testCurrentIdx <= 0;
     }
@@ -848,12 +1342,12 @@ function initializeQuiz(dictionary) {
   function renderTestQuestion(isReview) {
     cancelTestPending();
     const q = testQuestions[testCurrentIdx];
-    const container = document.getElementById('test-card-container');
+    const container = element('test-card-container');
     container.innerHTML = '';
-    document.querySelector('#test-navigation .test-next-btn')?.remove();
+    element('test-navigation').querySelector('.test-next-btn')?.remove();
 
-    const fill = document.getElementById('test-progress-fill');
-    const text = document.getElementById('test-progress-text');
+    const fill = element('test-progress-fill');
+    const text = element('test-progress-text');
     fill.style.width = ((testCurrentIdx) / testQuestions.length * 100) + '%';
     text.textContent = (testIsReinforcement ? 'Закрепление: вопрос ' : 'Вопрос ') +
       (testCurrentIdx + 1) + ' из ' + testQuestions.length;
@@ -918,7 +1412,7 @@ function initializeQuiz(dictionary) {
           showTestResult();
         }
       });
-      document.getElementById('test-navigation').appendChild(nextBtn);
+      element('test-navigation').appendChild(nextBtn);
     }
 
     container.appendChild(card);
@@ -993,11 +1487,11 @@ function initializeQuiz(dictionary) {
       renderTestQuestion(false);
       return;
     }
-    document.getElementById('test-quiz').style.display = 'none';
-    const resultDiv = document.getElementById('test-result');
-    const scoreDiv = document.getElementById('test-score');
-    const msgDiv = document.getElementById('test-msg');
-    const listDiv = document.getElementById('test-results-list');
+    element('test-quiz').style.display = 'none';
+    const resultDiv = element('test-result');
+    const scoreDiv = element('test-score');
+    const msgDiv = element('test-msg');
+    const listDiv = element('test-results-list');
     const total = testMainQuestions.length;
 
     scoreDiv.textContent = 'Основной тест: ' + testScore + ' / ' + total;
@@ -1019,7 +1513,7 @@ function initializeQuiz(dictionary) {
       row.append(
         makeElement('div', 'result-mark', q.isCorrect ? '✓' : '✗'),
         charPinyin,
-        makeElement('div', 'result-translation', q.correct)
+        makeElement('div', 'result-translation', q.translation ?? q.correct)
       );
       listDiv.appendChild(row);
     });
@@ -1031,22 +1525,22 @@ function initializeQuiz(dictionary) {
 
   for (const suffix of ['', '2']) {
     for (const field of ['test-count', 'test-pool']) {
-      document.getElementById(field + suffix).addEventListener('change', () => {
+      element(field + suffix).addEventListener('change', () => {
         syncTestSettings(
-          document.getElementById('test-count' + suffix).value,
-          document.getElementById('test-pool' + suffix).value
+          element('test-count' + suffix).value,
+          element('test-pool' + suffix).value
         );
       });
     }
   }
   syncTestSettings(testCount, testPool);
 
-  document.getElementById('test-start-btn').addEventListener('click', () => startTest());
-  document.getElementById('test-restart-btn').addEventListener('click', () => startTest('2'));
-  document.getElementById('test-restart-during-btn').addEventListener('click', restartTest);
+  element('test-start-btn').addEventListener('click', () => startTest());
+  element('test-restart-btn').addEventListener('click', () => startTest('2'));
+  element('test-restart-during-btn').addEventListener('click', restartTest);
 
   // Sound toggle button
-  document.getElementById('test-sound-toggle').addEventListener('click', function() {
+  element('test-sound-toggle').addEventListener('click', function() {
     testSoundEnabled = !testSoundEnabled;
     this.textContent = testSoundEnabled ? '🔊' : '🔇';
     this.setAttribute('aria-pressed', String(testSoundEnabled));
@@ -1061,16 +1555,24 @@ function initializeQuiz(dictionary) {
   });
 
   // Previous card button
-  document.getElementById('test-prev-btn').addEventListener('click', function() {
+  element('test-prev-btn').addEventListener('click', function() {
     if (testCurrentIdx > 0) {
       cancelTestPending();
       testCurrentIdx--;
       renderTestQuestion(testQuestions[testCurrentIdx].userAnswer !== null);
     }
   });
+
+  return {
+    pause: cancelTestPending,
+    resume() {
+      // A paused feedback timer must leave a way to advance.
+      if (element('test-quiz').style.display === 'block') renderTestQuestion(false);
+    }
+  };
 }
 
-    return { initializeQuiz };
+    return { createPinyinQuestions, initializeQuiz };
   })();
 
   modules["js/hanzi.js"] = (() => {
@@ -2531,425 +3033,6 @@ function createAiApi(config) {
 }
 
     return { createAiApi };
-  })();
-
-  modules["js/hsk-stats.js"] = (() => {
-    const { makeElement, normalizeWordField, normalizeWordPinyin } = modules["js/utils.js"];
-
-const LEVELS = [1, 2, 3, 4, 5, 6];
-const TONE_MARKS = ['', '\u0304', '\u0301', '\u030C', '\u0300'];
-const PERCENT = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 });
-
-function outsideLabel(count) {
-  return 'Вне словаря HSK — ' + count;
-}
-
-function markTone(syllable, tone) {
-  const mark = TONE_MARKS[tone];
-  if (!mark) return syllable;
-  const vowel = /a/u.exec(syllable) || /[eê]/u.exec(syllable) || /o(?=u)/u.exec(syllable) ||
-    /[aeiouü](?!.*[aeiouü])/u.exec(syllable) || /[mn](?!.*[mn])/u.exec(syllable);
-  if (!vowel) return syllable + tone;
-  const afterVowel = vowel.index + 1;
-  return syllable.slice(0, afterVowel) + mark + syllable.slice(afterVowel);
-}
-
-function normalizeHskPinyin(value) {
-  return normalizeWordPinyin(value)
-    .replace(/u:|v/gu, 'ü')
-    .replace(/([a-züê]+)([0-5])/gu, (_, syllable, tone) => markTone(syllable, tone) + ' ')
-    .normalize('NFD')
-    // After j, q, x and y, standard pinyin writes ü as u.
-    .replace(/([jqxy])u\u0308/gu, '$1u')
-    // Preserve syllable boundaries before a, e and o (e.g. pi'ao and piao).
-    .replace(/[\s'’‘ʼ·-]+([aeo])?/gu, (_, vowel, index) => vowel ? (index ? "'" : '') + vowel : '')
-    .normalize('NFC');
-}
-
-function createHskCounter(reference) {
-  const totals = new Map(LEVELS.map(level => [level, 0]));
-  const byPair = new Map();
-  const readingsBySpelling = new Map();
-  const ids = new Set();
-  for (const entry of reference) {
-    const { id, level, char, pinyin, variants = [] } = entry;
-    if (!id || ids.has(id) || !totals.has(level)) throw new Error('Некорректная позиция HSK');
-    ids.add(id);
-    totals.set(level, totals.get(level) + 1);
-    for (const variant of [{ char, pinyin }, ...variants]) {
-      const spelling = normalizeWordField(variant.char ?? char);
-      const reading = normalizeHskPinyin(variant.pinyin ?? pinyin);
-      if (!spelling || !reading) throw new Error('В позиции HSK нет написания или чтения');
-      const key = JSON.stringify([spelling, reading]);
-      if (!readingsBySpelling.has(spelling)) readingsBySpelling.set(spelling, new Map());
-      const readings = readingsBySpelling.get(spelling);
-      if (!readings.has(reading)) readings.set(reading, variant.pinyin ?? pinyin);
-      if (!byPair.has(key)) byPair.set(key, new Map());
-      byPair.get(key).set(id, entry);
-    }
-  }
-  if ([...totals.values()].includes(0)) throw new Error('В справочнике отсутствует уровень HSK');
-
-  function match(word) {
-    const spelling = normalizeWordField(word.char);
-    const key = JSON.stringify([spelling, normalizeHskPinyin(word.pinyin)]);
-    const candidates = byPair.get(key);
-    return {
-      key,
-      entry: candidates?.size === 1 ? candidates.values().next().value : candidates?.get(word.hskEntryId),
-      candidates: [...(candidates?.values() ?? [])],
-      readings: [...(readingsBySpelling.get(spelling)?.values() ?? [])]
-    };
-  }
-
-  function count(words) {
-    const matchesByLevel = new Map(LEVELS.map(level => [level, new Map()]));
-    const outsideWords = new Map();
-    const review = [];
-    const reviewPairs = new Set();
-    for (const word of words) {
-      const { key, entry, candidates, readings } = match(word);
-      if (entry) {
-        const matches = matchesByLevel.get(entry.level);
-        if (!matches.has(entry.id)) matches.set(entry.id, []);
-        matches.get(entry.id).push(word);
-      } else if (readings.length) {
-        review.push({ word, candidates, readings });
-        reviewPairs.add(key);
-      } else {
-        if (!outsideWords.has(key)) outsideWords.set(key, []);
-        outsideWords.get(key).push(word);
-      }
-    }
-    const levels = LEVELS.map(level => ({
-      level,
-      learned: matchesByLevel.get(level).size,
-      total: totals.get(level)
-    }));
-    return {
-      total: levels.reduce((sum, { learned }) => sum + learned, outsideWords.size + reviewPairs.size),
-      levels,
-      matchesByLevel,
-      outside: outsideWords.size,
-      outsideWords,
-      needsReview: review.length,
-      review
-    };
-  }
-  return Object.assign(count, { match });
-}
-
-function makeLevelRow({ level, learned, total }, openLevel) {
-  const label = 'HSK ' + level;
-  const button = makeElement('button', 'hsk-level-button', label);
-  button.id = 'hsk-level-button-' + level;
-  button.type = 'button';
-  button.setAttribute('aria-haspopup', 'dialog');
-  button.addEventListener('click', () => openLevel(level, button.id));
-  const progress = makeElement('progress', 'hsk-progress');
-  progress.max = total;
-  progress.value = learned;
-  progress.setAttribute('aria-label', label);
-  const row = makeElement('li', 'hsk-level');
-  row.append(
-    button,
-    progress,
-    makeElement('span', 'hsk-level-count', learned + ' из ' + total),
-    makeElement('span', 'hsk-level-percent', PERCENT.format(learned / total))
-  );
-  return row;
-}
-
-function makeWordHeading(word) {
-  const heading = makeElement('h3', 'hsk-word-title');
-  const char = makeElement('span', 'hsk-word-char', word.char);
-  char.lang = 'zh-Hans';
-  heading.append(char, makeElement('span', '', word.pinyin));
-  return heading;
-}
-
-function makeLevelCard(words, headingWords = words) {
-  const card = makeElement('article', 'hsk-word');
-  const forms = new Map();
-  for (const word of headingWords) forms.set(JSON.stringify([word.char, word.pinyin]), word);
-  for (const word of forms.values()) card.append(makeWordHeading(word));
-  const translations = new Set(words.map(word => word.translation).filter(Boolean));
-  for (const translation of translations) card.append(makeElement('div', '', translation));
-  return card;
-}
-
-function initializeHskLevelDialog() {
-  const dialog = document.getElementById('hsk-level-dialog');
-  const title = document.getElementById('hsk-level-dialog-title');
-  const list = document.getElementById('hsk-level-dialog-words');
-  let selectedLevel;
-  let openerId;
-  let stats;
-  let backdropPointerId = null;
-
-  function render() {
-    const outside = selectedLevel === null;
-    const matches = outside ? stats.outsideWords : stats.matchesByLevel.get(selectedLevel);
-    let emptyMessage;
-    if (outside) {
-      title.textContent = outsideLabel(stats.outside);
-      list.setAttribute('aria-label', 'Слова вне словаря HSK');
-      emptyMessage = 'В вашем словаре нет слов вне HSK';
-    } else {
-      const { learned, total } = stats.levels.find(({ level }) => level === selectedLevel);
-      title.textContent = `HSK ${selectedLevel} — ${learned} из ${total}`;
-      list.setAttribute('aria-label', 'Слова уровня HSK');
-      emptyMessage = 'В вашем словаре пока нет слов этого уровня';
-    }
-    list.replaceChildren(...(matches.size
-      ? Array.from(matches.values(), words => makeLevelCard(words, outside ? [words[0]] : words))
-      : [makeElement('p', '', emptyMessage)]));
-  }
-
-  function isBackdrop(event) {
-    if (event.target !== dialog) return false;
-    const { left, right, top, bottom } = dialog.getBoundingClientRect();
-    return event.clientX < left || event.clientX >= right ||
-      event.clientY < top || event.clientY >= bottom;
-  }
-
-  dialog.addEventListener('pointerdown', event => {
-    if (event.isPrimary && event.button === 0) {
-      backdropPointerId = isBackdrop(event) ? event.pointerId : null;
-    }
-  });
-  dialog.addEventListener('pointerup', event => {
-    if (event.pointerId !== backdropPointerId) return;
-    backdropPointerId = null;
-    if (isBackdrop(event)) dialog.close();
-  });
-  dialog.addEventListener('close', () => {
-    if (!dialog.open) document.getElementById(openerId)?.focus();
-  });
-  return {
-    refresh(nextStats) {
-      stats = nextStats;
-      if (dialog.open) render();
-    },
-    open(level, buttonId) {
-      selectedLevel = level;
-      openerId = buttonId;
-      backdropPointerId = null;
-      render();
-      dialog.showModal();
-      list.scrollTop = 0;
-    }
-  };
-}
-
-async function loadHskReference(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Не удалось загрузить справочник HSK');
-  return response.json();
-}
-
-function initializeHskStats(words, embeddedReference, actions) {
-  const section = document.getElementById('hsk-stats');
-  const summary = document.getElementById('hsk-summary');
-  const levels = document.getElementById('hsk-levels');
-  const status = document.getElementById('hsk-status');
-  const outside = document.getElementById('hsk-outside');
-  const review = document.getElementById('hsk-review');
-  let count;
-  const chooser = actions && initializeHskChooser(review, actions, word => count?.match(word));
-  const levelDialog = initializeHskLevelDialog();
-  outside.addEventListener('click', () => levelDialog.open(null, outside.id));
-
-  function refresh() {
-    if (!count) return;
-    const stats = count(words);
-    levels.replaceChildren(...stats.levels.map(level => makeLevelRow(level, levelDialog.open)));
-    levelDialog.refresh(stats);
-    outside.textContent = outsideLabel(stats.outside);
-    review.textContent = 'Требуют уточнения — ' + stats.needsReview;
-    review.hidden = stats.needsReview === 0;
-    chooser?.refresh(stats.review);
-  }
-
-  Promise.resolve(embeddedReference ?? loadHskReference(section.dataset.reference))
-    .then(reference => {
-      count = createHskCounter(reference);
-      refresh();
-      status.hidden = true;
-      summary.hidden = false;
-    })
-    .catch(error => {
-      console.warn('Статистика HSK недоступна:', error);
-      status.textContent = 'Статистика HSK недоступна.';
-    });
-
-  return Object.assign(refresh, { openBinding: chooser?.openBinding });
-}
-
-function initializeHskChooser(reviewButton, { canEdit, editWord, saveBinding }, match) {
-  const dialog = document.getElementById('hsk-dialog');
-  const title = document.getElementById('hsk-dialog-title');
-  const list = document.getElementById('hsk-dialog-words');
-  const closeButton = dialog.querySelector('button');
-  const cards = new Map();
-  const failedCards = new Map();
-  let review = [];
-  let editing = null;
-  let saving = false;
-  let nextGroup = 0;
-
-  function wordKey(word) {
-    return JSON.stringify([word.char, word.pinyin, word.translation]);
-  }
-
-  function makeCard({ word, candidates, readings }) {
-    const card = makeElement('article', 'hsk-word');
-    card.append(makeWordHeading(word), makeElement('div', '', word.translation));
-    const shared = canEdit(word);
-    if (!candidates.length && readings.length) {
-      card.append(makeElement('p', '', 'Проверьте пиньинь. Чтения HSK — ' + readings.join(', ')));
-      if (shared) {
-        const edit = makeElement('button', 'add-confirm-btn', 'Редактировать слово');
-        edit.type = 'button';
-        edit.addEventListener('click', () => {
-          dialog.close();
-          editWord(word);
-        });
-        card.append(edit);
-      }
-    }
-
-    const form = makeElement('form', '');
-    const controls = makeElement('div', 'hsk-choice-actions');
-    const status = makeElement('div', 'add-status');
-    status.setAttribute('role', 'status');
-    if (candidates.length) {
-      const options = makeElement('fieldset', 'hsk-choice-list');
-      options.append(makeElement('legend', '', 'Позиция HSK'));
-      const group = 'hsk-entry-' + ++nextGroup;
-      for (const [index, entry] of candidates.entries()) {
-        const label = makeElement('label', 'hsk-choice');
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = group;
-        radio.value = entry.id;
-        radio.checked = entry.id === word.hskEntryId;
-        radio.disabled = !shared;
-        const fallback = candidates.some(other => other !== entry && other.level === entry.level)
-          ? ' · позиция ' + (index + 1)
-          : '';
-        label.append(radio, makeElement('span', '', 'HSK ' + entry.level + (entry.hintRu ? ' · ' + entry.hintRu : fallback)));
-        options.append(label);
-      }
-      form.append(options);
-      if (shared) {
-        const save = makeElement('button', 'add-confirm-btn', 'Сохранить');
-        save.type = 'submit';
-        save.disabled = !word.hskEntryId || !candidates.some(entry => entry.id === word.hskEntryId);
-        form.addEventListener('change', () => { save.disabled = false; });
-        form.addEventListener('submit', event => {
-          event.preventDefault();
-          const selected = options.querySelector('input:checked');
-          if (selected) void submitBinding(word, selected.value, card, status);
-        });
-        controls.append(save);
-      }
-    }
-    if (shared && editing && word.hskEntryId) {
-      const reset = makeElement('button', 'add-cancel-btn', 'Сбросить привязку');
-      reset.type = 'button';
-      reset.addEventListener('click', () => { void submitBinding(word, '', card, status); });
-      controls.append(reset);
-    }
-    if (!shared) status.textContent = 'Для изменения добавьте запись в общий словарь.';
-    form.append(controls, status);
-    card.append(form);
-    return card;
-  }
-
-  function render() {
-    if (!dialog.open || saving) return;
-    const items = editing ? [editing] : review;
-    const remaining = new Set();
-    const visibleWords = new Set();
-    const next = items.map(item => {
-      const { word } = item;
-      const identity = wordKey(word);
-      visibleWords.add(identity);
-      if (failedCards.has(identity)) return failedCards.get(identity);
-      const key = JSON.stringify([identity, word.hskEntryId ?? '', canEdit(word)]);
-      remaining.add(key);
-      if (!cards.has(key)) cards.set(key, makeCard(item));
-      return cards.get(key);
-    });
-    for (const [identity, card] of failedCards) {
-      if (!visibleWords.has(identity)) next.push(card);
-    }
-    for (const key of cards.keys()) {
-      if (!remaining.has(key)) cards.delete(key);
-    }
-    if (!next.length) {
-      if (!list.firstChild || list.firstChild.tagName !== 'P') {
-        list.replaceChildren(makeElement('p', '', 'Все записи уточнены.'));
-      }
-    } else if (next.length !== list.children.length || next.some((card, index) => list.children[index] !== card)) {
-      list.replaceChildren(...next);
-    }
-  }
-
-  async function submitBinding(word, id, card, status) {
-    if (saving) return;
-    saving = true;
-    const controls = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
-    controls.forEach(control => { control.disabled = true; });
-    status.className = 'add-status loading';
-    status.textContent = 'Сохраняю в Google Sheets…';
-    let confirmed = false;
-    try {
-      await saveBinding(word, id);
-      failedCards.delete(wordKey(word));
-      confirmed = true;
-    } catch (error) {
-      failedCards.set(wordKey(word), card);
-      status.className = 'add-status error';
-      status.textContent = error.message || 'Не удалось сохранить привязку. Повторите попытку.';
-    } finally {
-      saving = false;
-      controls.forEach(control => { control.disabled = false; });
-      if (confirmed && editing) dialog.close();
-      if (confirmed) {
-        render();
-        if (!card.isConnected && dialog.open) closeButton.focus();
-      }
-    }
-  }
-
-  function open(item) {
-    if (dialog.open) return;
-    editing = item;
-    cards.clear();
-    failedCards.clear();
-    list.replaceChildren();
-    title.textContent = item ? 'Изменить привязку HSK' : 'Требуют уточнения';
-    dialog.showModal();
-    render();
-  }
-
-  reviewButton.addEventListener('click', () => open(null));
-  dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
-  return {
-    refresh(items) {
-      review = items;
-      render();
-    },
-    openBinding(word) {
-      const candidates = match(word);
-      if (candidates) open({ word, ...candidates });
-    }
-  };
-}
-
-    return { createHskCounter, initializeHskStats };
   })();
 
   modules["sentences.js"] = (() => {

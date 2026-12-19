@@ -253,8 +253,13 @@
 
 <!-- TAB 7: Тест -->
 <div class="tab-content" id="tab7">
+  <div id="test-menu" class="ai-practice-switch" role="group" aria-label="Выбор теста">
+    <button type="button" class="test-btn" aria-controls="translation-test">Тест на перевод</button>
+    <button type="button" class="test-btn" aria-controls="pinyin-test">Тест на пиньинь</button>
+  </div>
+  <section id="translation-test" tabindex="-1" aria-labelledby="test-title" hidden>
   <div id="test-start" class="test-start-screen">
-    <h2>Тест на знание иероглифов</h2>
+    <h2 id="test-title">Тест на перевод</h2>
     <div class="test-settings">
       <div>
         <label for="test-count">Количество слов:</label>
@@ -316,6 +321,7 @@
     </div>
     <div class="results-list" id="test-results-list"></div>
   </div>
+  </section>
 </div>
 
 

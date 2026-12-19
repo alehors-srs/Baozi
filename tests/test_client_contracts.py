@@ -31,6 +31,36 @@ class ClientContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_pinyin_questions_keep_tones_and_exclude_other_readings(self):
+        self.run_js("""
+import assert from 'node:assert/strict';
+import { createPinyinQuestions } from './js/quiz.js';
+import { normalizeHskPinyin } from './js/hsk-stats.js';
+
+const words = [
+  ['行', 'háng'], ['行', 'xíng'], ['型', 'xing2'], ['航', 'háng'],
+  ['马', 'mǎ'], ['码', 'mă'], ['妈', 'mā'], ['麻', 'má'],
+  ['你好', 'nĭhăo'], ['拟好', 'ni3 hao3']
+].map(([char, pinyin]) => ({ char, pinyin, translation: char }));
+
+const questions = createPinyinQuestions(words, words.slice(0, 2), 10);
+assert.equal(questions.length, 2);
+for (const q of questions) {
+  assert.equal(q.char, '行');
+  assert.deepEqual(q.options.map(normalizeHskPinyin).sort(), [q.correct, 'mǎ', 'mā', 'má'].sort());
+}
+const [long] = createPinyinQuestions(words, [words[8]], 10);
+assert.equal(long.char, '你好');
+assert.equal(long.correct, 'nĭhăo');
+assert.ok(long.options.includes(long.correct));
+assert.equal(new Set(long.options.map(normalizeHskPinyin)).size, 4);
+
+const small = words.slice(0, 7);
+assert.deepEqual(createPinyinQuestions(small, small.slice(0, 2), 10), []);
+assert.deepEqual(createPinyinQuestions(small, small, 10).map(q => q.char).sort(),
+                 ['型', '航', '马', '码', '妈'].sort());
+""")
+
     def test_dictionary_navigation_preserves_panels_and_resets_on_section_entry(self):
         self.run_js(r"""
 import assert from 'node:assert/strict';
