@@ -1124,5 +1124,10 @@ window.dictionary = [
     "char": "走",
     "pinyin": "zǒu",
     "translation": "идти, ходить (пешком)"
+  },
+  {
+    "char": "面包",
+    "pinyin": "miànbāo",
+    "translation": "Хлеб"
   }
 ];
