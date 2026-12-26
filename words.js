@@ -581,7 +581,7 @@ window.dictionary = [
   {
     "char": "好喝",
     "pinyin": "hǎohē",
-    "translation": "вкусный, о напитках"
+    "translation": "вкусный (о напитках)"
   },
   {
     "char": "茶",
@@ -1074,5 +1074,55 @@ window.dictionary = [
     "char": "睡觉",
     "pinyin": "shuìjiào",
     "translation": "спать, сон"
+  },
+  {
+    "char": "起床",
+    "pinyin": "qǐchuáng",
+    "translation": "вставать (с постели), просыпаться"
+  },
+  {
+    "char": "差",
+    "pinyin": "chà",
+    "translation": "Без, недостает, не хватать"
+  },
+  {
+    "char": "刻",
+    "pinyin": "kè",
+    "translation": "четверть часа, 15 минут"
+  },
+  {
+    "char": "但是",
+    "pinyin": "dànshì",
+    "translation": "но, однако"
+  },
+  {
+    "char": "夜间",
+    "pinyin": "yèjiān",
+    "translation": "ночное время, ночь"
+  },
+  {
+    "char": "小时",
+    "pinyin": "xiǎoshí",
+    "translation": "час (длительность)"
+  },
+  {
+    "char": "中午",
+    "pinyin": "zhōngwǔ",
+    "translation": "полдень, в полдень"
+  },
+  {
+    "char": "能",
+    "pinyin": "néng",
+    "translation": "мочь, быть способным, умение"
+  },
+  {
+    "char": "从",
+    "pinyin": "cóng",
+    "translation": "из, от, следовать"
+  },
+  {
+    "char": "走",
+    "pinyin": "zǒu",
+    "translation": "идти, ходить (пешком)"
   }
 ];
